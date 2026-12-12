@@ -7,7 +7,7 @@ import time
 
 from evalplus.data import get_human_eval_plus
 
-from llm_codebench.claude_cli import build_command, subscription_env
+from llm_codebench.claude_cli import build_command, kill_tree, subscription_env
 from llm_codebench.generate import build_prompt
 
 
@@ -37,7 +37,7 @@ def debug_claude(model: str, effort: str, timeout: float, low: bool = False) -> 
             out, err = proc.communicate(prompt, timeout=timeout)
             status = f"exit {proc.returncode}"
         except subprocess.TimeoutExpired:
-            proc.kill()
+            kill_tree(proc)
             out, err = proc.communicate()
             status = f"TIMEOUT after {timeout:g}s"
     prio = "below" if low else "normal"

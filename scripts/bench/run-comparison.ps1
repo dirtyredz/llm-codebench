@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   One job at a time, in order. Claude runs use `claude -p` on the subscription (claude-cli, effort
-  medium; paid-API variables are stripped by the harness) and run at BelowNormal priority. qwen runs
+  medium; paid-API variables are stripped by the harness) at normal priority (BelowNormal starved `claude -p`). qwen runs
   use the local thinking profile (gpubox is never restarted or reconfigured from here).
   Per model: `codebench generate` + `score` + `report` (HumanEval+), `codebench polyglot` + `report`;
   then `codebench compare` for both benchmarks (Opus vs Sonnet first: the primary contrast).
@@ -34,12 +34,11 @@ function Complete([int]$code, [string]$why) {
   Add-Content $log $final; Write-Host $final; exit $code
 }
 
-# Runs `uv run codebench <args>` from the repo root; Claude jobs at BelowNormal priority.
-function Invoke-Codebench([string[]]$CbArgs, [switch]$Low) {
-  Write-Log ("> uv run codebench {0}{1}" -f ($CbArgs -join ' '), $(if ($Low) { '  [BelowNormal]' } else { '' }))
+# Runs `uv run codebench <args>` from the repo root.
+function Invoke-Codebench([string[]]$CbArgs) {
+  Write-Log ("> uv run codebench {0}" -f ($CbArgs -join ' '))
   if ($DryRun) { return 0 }
   $p = Start-Process uv -ArgumentList (@('run', 'codebench') + $CbArgs) -WorkingDirectory $repo -NoNewWindow -PassThru
-  if ($Low) { try { $p.PriorityClass = 'BelowNormal' } catch { Write-Log "could not lower priority: $_" } }
   $null = $p.Handle  # cache the handle, else ExitCode can read $null after WaitForExit and a failure became exit 0
   $p.WaitForExit()
   if ($null -eq $p.ExitCode) { return 1 }
@@ -49,9 +48,9 @@ function Invoke-Codebench([string[]]$CbArgs, [switch]$Low) {
 $suite = $Phase.ToLower()
 $samples = if ($Phase -eq 'Smoke') { '2' } else { '5' }
 $models = @(
-  @{ Name = 'sonnet'; Args = @('--provider', 'claude-cli', '--model', 'claude-sonnet-5-5', '--effort', 'medium'); Low = $true },
-  @{ Name = 'opus';   Args = @('--provider', 'claude-cli', '--model', 'claude-opus-5-5', '--effort', 'medium'); Low = $true },
-  @{ Name = 'qwen';   Args = @('--provider', 'local', '--thinking'); Low = $false }
+  @{ Name = 'sonnet'; Args = @('--provider', 'claude-cli', '--model', 'claude-sonnet-5-5', '--effort', 'medium') },
+  @{ Name = 'opus';   Args = @('--provider', 'claude-cli', '--model', 'claude-opus-5-5', '--effort', 'medium') },
+  @{ Name = 'qwen';   Args = @('--provider', 'local', '--thinking') }
 )
 if ($DryRun) { Write-Log 'DRY RUN: commands are printed, nothing runs' }
 
@@ -59,14 +58,14 @@ foreach ($m in $models) {
   $he = "cmp-$suite-$($m.Name)-humaneval"
   $pg = "cmp-$suite-$($m.Name)-polyglot"
   $steps = @(
-    @{ A = @('generate', '--suite', $suite, '--samples', $samples, '--run-id', $he) + $m.Args; Low = $m.Low },
-    @{ A = @('score', "artifacts/$he"); Low = $false },
-    @{ A = @('report', "artifacts/$he"); Low = $false },
-    @{ A = @('polyglot', '--suite', $suite, '--samples', $samples, '--run-id', $pg) + $m.Args; Low = $m.Low },
-    @{ A = @('report', "artifacts/$pg"); Low = $false }
+    @{ A = @('generate', '--suite', $suite, '--samples', $samples, '--run-id', $he) + $m.Args },
+    @{ A = @('score', "artifacts/$he") },
+    @{ A = @('report', "artifacts/$he") },
+    @{ A = @('polyglot', '--suite', $suite, '--samples', $samples, '--run-id', $pg) + $m.Args },
+    @{ A = @('report', "artifacts/$pg") }
   )
   foreach ($s in $steps) {
-    $code = Invoke-Codebench $s.A -Low:$s.Low
+    $code = Invoke-Codebench $s.A
     if ($code -ne 0) { Complete $code "$($m.Name): codebench $($s.A[0]) failed (re-run this phase to resume)" }
   }
 }

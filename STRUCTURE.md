@@ -11,7 +11,7 @@ Where things live.
 - `scripts/run-claude-cli.sh` - reproduces the Claude subscription baseline (generate, score, report for Sonnet then Opus)
 - `scripts/buildhost/` - buildhost sandbox scoring scripts (Docker, no network); owned by the sandbox work stream
 - `scripts/buildhost/polyglot/` - Polyglot scoring image (Dockerfile pins exercises and six toolchains; `grade.sh` is the trusted per-candidate grader); `scripts/buildhost/remote/cb-polyglot-*.sh` build and run it
-- `scripts/bench/run-comparison.ps1` - the Sonnet, Opus, qwen comparison campaign (`-Phase Smoke|Full|Report`, `-DryRun`), serial, Claude jobs BelowNormal
+- `scripts/bench/run-comparison.ps1` - the Sonnet, Opus, qwen comparison campaign (`-Phase Smoke|Full|Report`, `-DryRun`), serial, normal priority
 - `artifacts/` - gitignored run output (`<run-id>/`: manifest, attempts, samples, eval/, report.md)
   - Trial layout: one sample = the run dir itself (legacy runs); n > 1 = `trial-1/` .. `trial-n/`, each a complete single-sample run (`verdicts.jsonl` for Polyglot, EvalPlus files for HumanEval+); `manifest.json` at the run root
 - `docs/` - ARCHITECTURE, DECISIONS, FEATURES, ROADMAP, GOTCHAS, BACKLOG (pointer to Docket)

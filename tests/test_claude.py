@@ -399,11 +399,11 @@ def test_cli_child_env_has_no_paid_api_credentials(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://example.invalid")
     captured = {}
 
-    def fake_run(cmd, **kw):
-        captured.update(kw)
+    def fake_run(cmd, prompt, cwd, timeout, env):
+        captured["env"] = env
         return NS(returncode=0, stdout=CLI_JSON, stderr="")
 
-    monkeypatch.setattr(claude_cli.subprocess, "run", fake_run)
+    monkeypatch.setattr(claude_cli, "run_tree", fake_run)
     ClaudeCli("claude-opus-5-5", "medium", 180.0, version=lambda: "t").call("p")
     assert "ANTHROPIC_API_KEY" not in captured["env"]
     assert "ANTHROPIC_BASE_URL" not in captured["env"] and "PATH" in captured["env"]
@@ -441,3 +441,23 @@ def test_subscription_env_strips_session_and_paid_vars(monkeypatch):
         "ANTHROPIC_API_KEY",
     } & set(env)
     assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "tok" and env["PATH"] == "p"
+
+
+def test_run_tree_timeout_kills_grandchild_holding_pipes():
+    import subprocess
+    import sys
+    import time
+
+    import pytest
+
+    from llm_codebench.claude_cli import run_tree
+
+    sleeper = "import time; time.sleep(60)"
+    grandchild = (
+        f"import subprocess,sys,time; subprocess.Popen([sys.executable,'-c','{sleeper}']); "
+        "time.sleep(60)"
+    )
+    t0 = time.perf_counter()
+    with pytest.raises(subprocess.TimeoutExpired):
+        run_tree([sys.executable, "-c", grandchild], "", ".", 2, dict(__import__("os").environ))
+    assert time.perf_counter() - t0 < 20

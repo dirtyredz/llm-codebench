@@ -59,17 +59,38 @@ def subscription_env() -> dict[str, str]:
     }
 
 
-def default_runner(cmd: list[str], prompt: str, cwd: str, timeout: float):
-    return subprocess.run(
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Kill the child and descendants (claude.CMD grandchild would hold the pipes)."""
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, check=False
+        )
+    proc.kill()
+
+
+def run_tree(cmd: list[str], prompt: str, cwd: str, timeout: float, env: dict[str, str]):
+    """subprocess.run semantics (raises TimeoutExpired), but the whole tree dies on timeout."""
+    proc = subprocess.Popen(
         cmd,
-        input=prompt,
-        cwd=cwd,
-        capture_output=True,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
-        timeout=timeout,
-        env=subscription_env(),
+        cwd=cwd,
+        env=env,
     )
+    try:
+        out, err = proc.communicate(prompt, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kill_tree(proc)
+        proc.communicate()
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
+def default_runner(cmd: list[str], prompt: str, cwd: str, timeout: float):
+    return run_tree(cmd, prompt, cwd, timeout, subscription_env())
 
 
 def cli_version() -> str | None:
