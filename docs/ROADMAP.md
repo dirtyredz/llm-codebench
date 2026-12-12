@@ -1,3 +1,4 @@
 # ROADMAP
 
-1. benchmark-v1 plan (docs/plans/benchmark-v1.md), owner approval pending.
+1. DONE: benchmark-v1 (HumanEval+, local model). Results: docs/results/.
+2. Next (Docket): paid Claude baseline after owner OK, thinking variant, MBPP+, agent tasks, more models.
