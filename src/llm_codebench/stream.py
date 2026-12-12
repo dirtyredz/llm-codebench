@@ -20,6 +20,7 @@ class Completion:
     latency_s: float
     output_tok_per_s: float | None
     server_decode_tok_s: float | None
+    cost_usd: float | None = None
 
 
 def consume_stream(

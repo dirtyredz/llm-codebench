@@ -4,6 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from llm_codebench.claude import DEFAULT_BUDGET_USD
 from llm_codebench.generate import generate
 from llm_codebench.report import report
 from llm_codebench.score import score
@@ -17,6 +18,14 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--limit", type=int, help="only the first N tasks of the suite")
     g.add_argument("--run-id", help="reuse a run id to resume it")
     g.add_argument("--dry-run", action="store_true", help="list tasks, send no requests")
+    g.add_argument("--provider", choices=["local", "claude", "claude-cli"], default="local")
+    g.add_argument("--model", help="claude model id (claude-sonnet-5-5 | claude-opus-5-5)")
+    g.add_argument(
+        "--budget-usd",
+        type=float,
+        default=DEFAULT_BUDGET_USD,
+        help="claude API spend cap per invocation, prior run spend included",
+    )
     s = sub.add_parser("score", help="score a run dir in the buildhost sandbox")
     s.add_argument("run_dir", type=Path)
     r = sub.add_parser("report", help="write report.md for a run dir")
@@ -24,7 +33,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.cmd == "generate":
-        run_dir = generate(args.suite, args.limit, args.run_id, args.dry_run)
+        run_dir = generate(
+            args.suite,
+            args.limit,
+            args.run_id,
+            args.dry_run,
+            provider=args.provider,
+            model=args.model,
+            budget_usd=args.budget_usd,
+        )
         if run_dir:
             print(f"run dir: {run_dir}")
         return 0

@@ -53,6 +53,7 @@ def build_report(run_dir: Path) -> str:
     truncations = sum(r["status"] == "truncated" for r in rows)
     errors = sum(r["status"] == "error" for r in rows)
 
+    is_claude = manifest.get("provider") in ("claude", "claude-cli")
     suite = manifest["suite"]
     suite_label = f"smoke (SUBSET, {total} of 164)" if suite == "smoke" else suite
     status = " **INCOMPLETE**" if incomplete else ""
@@ -73,12 +74,24 @@ def build_report(run_dir: Path) -> str:
         f"| {_med(rows, 'timings', 'output_tok_per_s', '.1f')} "
         f"| {_med(rows, 'timings', 'server_decode_tok_s', '.1f')} "
         f"| {truncations}/{errors} |",
-        f"| Claude (baseline) | {suite_label} | pending owner approval |" + " |" * 8,
+        *(
+            []
+            if is_claude
+            else [f"| Claude (baseline) | {suite_label} | pending owner approval |" + " |" * 8]
+        ),
         "",
         "Pass rates use the full task list as denominator; a task with no verdict counts as "
         "not passed. n/a = not measured (never 0).",
         "",
     ]
+    if is_claude:
+        cost = sum(a.get("cost_usd") or 0.0 for a in attempts)
+        wall = sum((a.get("timings") or {}).get("latency_s") or 0.0 for a in attempts)
+        lines += [
+            f"Total cost: ${cost:.4f} ({manifest['provider']}). Wall time: {wall:.0f}s "
+            "(sum of request latencies).",
+            "",
+        ]
     if incomplete:
         lines += [
             f"INCOMPLETE: {len(no_verdict)} of {total} tasks have no verdict: "

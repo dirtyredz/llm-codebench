@@ -13,6 +13,8 @@ from evalplus.data.utils import write_jsonl
 from evalplus.sanitize import sanitize
 from openai import OpenAI
 
+from llm_codebench.claude import DEFAULT_BUDGET_USD, ClaudeApi
+from llm_codebench.claude_cli import ClaudeCli
 from llm_codebench.stream import stream_completion
 
 SCHEMA_VERSION = 1
@@ -88,6 +90,48 @@ def _attempt_row(run_id: str, task_id: str, prompt: str, started: str, **fields)
     }
 
 
+class LocalBackend:
+    """Default backend: the local llama-server endpoint (OpenAI-compatible)."""
+
+    provider = "local"
+
+    def __init__(self, client):
+        self.client = client or OpenAI(base_url=ENDPOINT, api_key="none", max_retries=0)
+        self.manifest = {
+            "provider": self.provider,
+            "endpoint": ENDPOINT,
+            "model": MODEL,
+            "params": {
+                "max_tokens": MAX_TOKENS,
+                "temperature": 0,
+                "thinking": False,
+                "deadline_s": DEADLINE_S,
+                "gap_s": GAP_S,
+                "retries": 0,
+            },
+        }
+
+    def before(self, prompt: str) -> None:
+        pass
+
+    def call(self, prompt: str):
+        return stream_completion(self.client, MODEL, prompt, MAX_TOKENS, DEADLINE_S)
+
+
+def _make_backend(provider: str, model: str | None, client, budget_usd: float, prior: float):
+    if provider == "local":
+        return LocalBackend(client)
+    if not model:
+        raise SystemExit(f"--model is required for provider {provider}")
+    if provider == "claude-cli":
+        return ClaudeCli(model, DEADLINE_S)
+    if client is None:
+        from anthropic import Anthropic
+
+        client = Anthropic(max_retries=0)
+    return ClaudeApi(model, client, budget_usd, prior, DEADLINE_S)
+
+
 def generate(
     suite: str,
     limit: int | None = None,
@@ -96,6 +140,9 @@ def generate(
     problems: dict | None = None,
     client=None,
     sleep=time.sleep,
+    provider: str = "local",
+    model: str | None = None,
+    budget_usd: float = DEFAULT_BUDGET_USD,
 ) -> Path | None:
     problems = problems if problems is not None else get_human_eval_plus()
     task_ids = select_tasks(problems, suite, limit)
@@ -111,14 +158,17 @@ def generate(
     attempts_path = run_dir / "attempts.jsonl"
     done = {a["task_id"] for a in read_attempts(attempts_path) if a["status"] != "error"}
 
+    prior = sum(a.get("cost_usd") or 0.0 for a in read_attempts(attempts_path))
+    backend = _make_backend(provider, model, client, budget_usd, prior)
+
     if not (run_dir / "manifest.json").exists():
         (run_dir / "manifest.json").write_text(
-            json.dumps(_manifest(run_id, suite, task_ids), indent=2), encoding="utf-8"
+            json.dumps(_manifest(run_id, suite, task_ids, backend.manifest), indent=2),
+            encoding="utf-8",
         )
     if suite == "smoke":
         write_jsonl(str(run_dir / "dataset-override.jsonl"), [problems[t] for t in task_ids])
 
-    client = client or OpenAI(base_url=ENDPOINT, api_key="none", max_retries=0)
     first = True
     try:
         for task_id in task_ids:
@@ -129,8 +179,9 @@ def generate(
             first = False
             prompt = build_prompt(problems[task_id]["prompt"])
             started = f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}"
+            backend.before(prompt)
             try:
-                c = stream_completion(client, MODEL, prompt, MAX_TOKENS, DEADLINE_S)
+                c = backend.call(prompt)
             except Exception as exc:
                 _append(
                     attempts_path,
@@ -145,6 +196,7 @@ def generate(
                     prompt,
                     started,
                     status="truncated" if c.finish_reason == "length" else "ok",
+                    **({"cost_usd": c.cost_usd} if provider != "local" else {}),
                     finish_reason=c.finish_reason,
                     raw_response=c.text,
                     solution=sanitize(c.text, problems[task_id]["entry_point"]),
@@ -167,7 +219,7 @@ def generate(
     return run_dir
 
 
-def _manifest(run_id: str, suite: str, task_ids: list[str]) -> dict:
+def _manifest(run_id: str, suite: str, task_ids: list[str], backend: dict) -> dict:
     return {
         "run_id": run_id,
         "git_sha": _git_sha(),
@@ -175,16 +227,7 @@ def _manifest(run_id: str, suite: str, task_ids: list[str]) -> dict:
         "dataset_hash": get_human_eval_plus_hash(),
         "suite": suite,
         "task_ids": task_ids,
-        "endpoint": ENDPOINT,
-        "model": MODEL,
+        **backend,
         "prompt_template": PROMPT_TEMPLATE_VERSION,
-        "params": {
-            "max_tokens": MAX_TOKENS,
-            "temperature": 0,
-            "thinking": False,
-            "deadline_s": DEADLINE_S,
-            "gap_s": GAP_S,
-            "retries": 0,
-        },
         "created_utc": f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}",
     }

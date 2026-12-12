@@ -1,0 +1,184 @@
+import json
+from contextlib import contextmanager
+from types import SimpleNamespace as NS
+
+import pytest
+from test_unit import problems
+
+from llm_codebench import generate as gen
+from llm_codebench.claude import cost_usd, stream_claude, worst_case_usd
+from llm_codebench.claude_cli import ClaudeCli, build_command, parse_result
+from llm_codebench.report import build_report
+
+
+def fake_api(texts=("def f0(): pass",), stop="end_turn", in_tok=100, out_tok=50, calls=None):
+    def stream(**kw):
+        if calls is not None:
+            calls.append(kw)
+
+        @contextmanager
+        def cm():
+            yield NS(
+                text_stream=iter(texts),
+                get_final_message=lambda: NS(
+                    stop_reason=stop, usage=NS(input_tokens=in_tok, output_tokens=out_tok)
+                ),
+            )
+
+        return cm()
+
+    return NS(messages=NS(stream=stream))
+
+
+def test_cost_math():
+    assert cost_usd("claude-sonnet-5-5", 1_000_000, 1_000_000) == 12.0
+    assert cost_usd("claude-opus-5-5", 1000, 500) == pytest.approx(0.014)
+    assert worst_case_usd("claude-sonnet-5-5", "x" * 300) == cost_usd(
+        "claude-sonnet-5-5", 100, 2048
+    )
+
+
+def test_stream_folds_to_completion_and_maps_max_tokens():
+    c = stream_claude(fake_api(("a", "b"), stop="max_tokens"), "claude-sonnet-5-5", "p", 180.0)
+    assert c.text == "ab" and c.finish_reason == "length"
+    assert (c.prompt_tokens, c.completion_tokens) == (100, 50)
+    assert c.ttft_ms is not None and c.cost_usd == cost_usd("claude-sonnet-5-5", 100, 50)
+    assert stream_claude(fake_api(), "claude-sonnet-5-5", "p", 1.0).finish_reason == "stop"
+
+
+def test_per_model_kwargs():
+    calls: list = []
+    stream_claude(fake_api(calls=calls), "claude-sonnet-5-5", "p", 180.0)
+    stream_claude(fake_api(calls=calls), "claude-opus-5-5", "p", 180.0)
+    s, o = calls
+    assert s["thinking"] == {"type": "between_tools"} and s["max_tokens"] == 2048
+    assert "output_config" not in s
+    assert o["output_config"] == {"effort": "low"} and o["max_tokens"] == 8192
+    assert "thinking" not in o
+    for k in (s, o):
+        assert "temperature" not in k and "top_p" not in k
+
+
+def run(tmp_path, monkeypatch, **kw):
+    monkeypatch.setattr(gen, "ARTIFACTS", tmp_path)
+    monkeypatch.setattr(gen, "get_human_eval_plus_hash", lambda: "h")
+    return gen.generate("smoke", run_id="t", problems=problems(), sleep=lambda s: None, **kw)
+
+
+def test_claude_run_records_cost_manifest_and_report(tmp_path, monkeypatch):
+    run(
+        tmp_path,
+        monkeypatch,
+        limit=2,
+        provider="claude",
+        model="claude-opus-5-5",
+        client=fake_api(),
+    )
+    rows = gen.read_attempts(tmp_path / "t" / "attempts.jsonl")
+    assert [r["cost_usd"] for r in rows] == [cost_usd("claude-opus-5-5", 100, 50)] * 2
+    m = json.loads((tmp_path / "t" / "manifest.json").read_text())
+    assert m["provider"] == "claude" and m["model"] == "claude-opus-5-5"
+    p = m["params"]
+    assert p["effort"] == "low" and p["max_tokens"] == 8192 and p["budget_usd"] == 15.0
+    assert p["temperature"] == "omitted (API removed it)"
+    assert p["prices_usd_per_mtok"] == {"in": 4.0, "out": 20.0}
+    text = build_report(tmp_path / "t")
+    assert "Claude (baseline)" not in text and "Total cost: $0.0028" in text
+
+
+def test_budget_guard_stops_before_request_and_counts_prior_spend(tmp_path, monkeypatch):
+    calls: list = []
+    worst = worst_case_usd(
+        "claude-sonnet-5-5", gen.build_prompt(problems()["HumanEval/0"]["prompt"])
+    )
+    # cap fits two requests (actual ~0.01 each) but not a third worst case
+    with pytest.raises(SystemExit, match="budget guard"):
+        run(
+            tmp_path,
+            monkeypatch,
+            limit=3,
+            provider="claude",
+            model="claude-sonnet-5-5",
+            budget_usd=worst * 1.5,
+            client=fake_api(calls=calls, out_tok=1000),
+        )
+    assert len(calls) == 2
+    rows = gen.read_attempts(tmp_path / "t" / "attempts.jsonl")
+    assert len(rows) == 2
+    assert (tmp_path / "t" / "samples.jsonl").exists()
+    # resume: prior spend from attempts.jsonl counts against the new invocation's cap
+    calls.clear()
+    spent = sum(r["cost_usd"] for r in rows)
+    with pytest.raises(SystemExit, match="budget guard"):
+        run(
+            tmp_path,
+            monkeypatch,
+            limit=3,
+            provider="claude",
+            model="claude-sonnet-5-5",
+            budget_usd=spent + worst * 0.9,
+            client=fake_api(calls=calls, out_tok=1000),
+        )
+    assert calls == []
+
+
+def test_claude_requires_model(tmp_path, monkeypatch):
+    with pytest.raises(SystemExit, match="--model"):
+        run(tmp_path, monkeypatch, limit=1, provider="claude", client=fake_api())
+
+
+def test_local_default_unchanged(tmp_path, monkeypatch):
+    client = NS(chat=NS(completions=NS(create=lambda **kw: iter([]))))
+    run(tmp_path, monkeypatch, limit=1, client=client)
+    m = json.loads((tmp_path / "t" / "manifest.json").read_text())
+    assert m["provider"] == "local" and m["model"] == "qwen4-35b-a3b"
+    assert m["params"]["temperature"] == 0 and m["params"]["max_tokens"] == 2048
+    assert "cost_usd" not in gen.read_attempts(tmp_path / "t" / "attempts.jsonl")[0]
+    assert "Claude (baseline)" in build_report(tmp_path / "t")
+
+
+CLI_JSON = json.dumps(
+    {
+        "type": "result",
+        "is_error": False,
+        "result": "```python\ndef f0(): pass\n```",
+        "total_cost_usd": 0.0123,
+        "duration_ms": 900,
+        "usage": {"input_tokens": 10, "cache_read_input_tokens": 5, "output_tokens": 7},
+    }
+)
+
+
+def test_cli_command_and_parse():
+    cmd = build_command("claude-opus-5-5")
+    assert cmd[1:8] == [
+        "-p",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json",
+        "--tools",
+        "",
+    ]
+    assert "--no-session-persistence" in cmd and "--strict-mcp-config" in cmd
+    c = parse_result(CLI_JSON, 2.0)
+    assert c.text.startswith("```python") and c.cost_usd == 0.0123
+    assert (c.prompt_tokens, c.completion_tokens, c.finish_reason) == (15, 7, "stop")
+    with pytest.raises(RuntimeError):
+        parse_result(json.dumps({"is_error": True, "result": "boom"}), 1.0)
+
+
+def test_cli_backend_run_with_fake_runner(tmp_path, monkeypatch):
+    seen: list = []
+
+    def runner(cmd, prompt, cwd, timeout):
+        seen.append((cmd, prompt, cwd, timeout))
+        return NS(returncode=0, stdout=CLI_JSON, stderr="")
+
+    monkeypatch.setattr(gen, "ClaudeCli", lambda m, d: ClaudeCli(m, d, runner=runner))
+    run(tmp_path, monkeypatch, limit=1, provider="claude-cli", model="claude-sonnet-5-5")
+    assert seen[0][1].startswith(gen.INSTRUCTION_PREFIX) and seen[0][3] == 180.0
+    row = gen.read_attempts(tmp_path / "t" / "attempts.jsonl")[0]
+    assert row["cost_usd"] == 0.0123 and row["status"] == "ok"
+    m = json.loads((tmp_path / "t" / "manifest.json").read_text())
+    assert m["provider"] == "claude-cli" and "subscription" in m["note"]
