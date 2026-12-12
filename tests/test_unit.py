@@ -89,7 +89,7 @@ def test_truncation_flag_in_attempt(tmp_path, monkeypatch):
     assert (
         json.loads((run / "samples.jsonl").read_text().splitlines()[0])["task_id"] == "HumanEval/0"
     )
-    assert (run / "dataset-override.jsonl.gz").exists()
+    assert (run / "dataset-override.jsonl").exists()
 
 
 def fake_client(streams):
@@ -188,3 +188,19 @@ def test_report_without_eval_is_incomplete(tmp_path):
     run = make_run(tmp_path, ["HumanEval/0"], [att("HumanEval/0")])
     text = build_report(run)
     assert "**INCOMPLETE**" in text and "0/1" in text
+
+
+def test_rerun_of_finished_run_makes_no_requests_and_rewrites_override(tmp_path, monkeypatch):
+    monkeypatch.setattr(gen, "ARTIFACTS", tmp_path)
+    monkeypatch.setattr(gen, "_manifest", lambda *a: {"task_ids": []})
+    client = fake_client([[chunk(content="def f0(): pass", finish="stop")]])
+    run = gen.generate("smoke", limit=1, run_id="t", problems=problems(), client=client)
+    (run / "dataset-override.jsonl").unlink()
+
+    def boom(**kw):
+        raise AssertionError("model request on a finished run")
+
+    client = NS(chat=NS(completions=NS(create=boom)))
+    gen.generate("smoke", limit=1, run_id="t", problems=problems(), client=client)
+    assert (run / "dataset-override.jsonl").exists()
+    assert len(gen.read_attempts(run / "attempts.jsonl")) == 1

@@ -116,7 +116,7 @@ def generate(
             json.dumps(_manifest(run_id, suite, task_ids), indent=2), encoding="utf-8"
         )
     if suite == "smoke":
-        write_jsonl(str(run_dir / "dataset-override.jsonl.gz"), [problems[t] for t in task_ids])
+        write_jsonl(str(run_dir / "dataset-override.jsonl"), [problems[t] for t in task_ids])
 
     client = client or OpenAI(base_url=ENDPOINT, api_key="none", max_retries=0)
     first = True

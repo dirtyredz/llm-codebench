@@ -22,7 +22,7 @@ def test_known_good_and_bad_sample(tmp_path):
     problems = get_human_eval_plus()
     good, bad = "HumanEval/0", "HumanEval/1"
     (tmp_path / "manifest.json").write_text(json.dumps({"task_ids": [good, bad]}))
-    write_jsonl(str(tmp_path / "dataset-override.jsonl.gz"), [problems[good], problems[bad]])
+    write_jsonl(str(tmp_path / "dataset-override.jsonl"), [problems[good], problems[bad]])
     write_jsonl(
         str(tmp_path / "samples.jsonl"),
         [
