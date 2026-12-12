@@ -12,7 +12,7 @@ Where things live.
 - `scripts/buildhost/` - buildhost sandbox scoring scripts (Docker, no network); owned by the sandbox work stream
 - `artifacts/` - gitignored run output (`<run-id>/`: manifest, attempts, samples, eval/, report.md)
 - `docs/` - ARCHITECTURE, DECISIONS, FEATURES, ROADMAP, GOTCHAS, BACKLOG (pointer to Docket)
-- `docs/plans/` - plans (benchmark-v1.md)
+- `docs/plans/` - plans (one file per piece of work)
 - `docs/results/` - checked-in benchmark result summaries (one file per model/date; raw evidence stays in artifacts/)
 - `docs/items/` - Docket work items (use `dk`, never hand-edit)
 
