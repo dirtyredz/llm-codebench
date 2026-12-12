@@ -40,8 +40,10 @@ function Invoke-Codebench([string[]]$CbArgs, [switch]$Low) {
   if ($DryRun) { return 0 }
   $p = Start-Process uv -ArgumentList (@('run', 'codebench') + $CbArgs) -WorkingDirectory $repo -NoNewWindow -PassThru
   if ($Low) { try { $p.PriorityClass = 'BelowNormal' } catch { Write-Log "could not lower priority: $_" } }
+  $null = $p.Handle  # cache the handle, else ExitCode can read $null after WaitForExit and a failure became exit 0
   $p.WaitForExit()
-  return $p.ExitCode
+  if ($null -eq $p.ExitCode) { return 1 }
+  return [int]$p.ExitCode
 }
 
 $suite = $Phase.ToLower()
