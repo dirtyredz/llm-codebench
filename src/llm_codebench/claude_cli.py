@@ -24,6 +24,11 @@ PAID_ENV = (
 )
 
 
+# Inherited from the launching Claude Code / Command Deck session; they route or hook the child.
+SESSION_ENV_PREFIXES = ("CLAUDE_CODE_", "CLAUDE_AGENT", "COMMAND_DECK_", "CLAUDECODE")
+KEEP_ENV = ("CLAUDE_CODE_OAUTH_TOKEN",)  # subscription login, if that is how auth is supplied
+
+
 def build_command(model: str, effort: str) -> list[str]:
     return [
         shutil.which("claude") or "claude",
@@ -47,7 +52,11 @@ def build_command(model: str, effort: str) -> list[str]:
 
 
 def subscription_env() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k not in PAID_ENV}
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k not in PAID_ENV and (k in KEEP_ENV or not k.upper().startswith(SESSION_ENV_PREFIXES))
+    }
 
 
 def default_runner(cmd: list[str], prompt: str, cwd: str, timeout: float):

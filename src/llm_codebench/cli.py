@@ -32,7 +32,17 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("run_dirs", type=Path, nargs="+")
     c.add_argument("--stage", choices=["final", "first"], default="final", help="polyglot only")
     c.add_argument("--out", type=Path, help="also write the markdown here")
+    d = sub.add_parser("debug-claude", help="one HumanEval/0 claude -p call with diagnostics")
+    d.add_argument("--model", required=True)
+    d.add_argument("--effort", choices=EFFORTS, required=True)
+    d.add_argument("--timeout", type=float, default=120)
+    d.add_argument("--low", action="store_true", help="run the child at BelowNormal priority")
     args = parser.parse_args(argv)
+
+    if args.cmd == "debug-claude":
+        from llm_codebench.claude_debug import debug_claude
+
+        return debug_claude(args.model, args.effort, args.timeout, args.low)
 
     if args.cmd in ("generate", "polyglot"):
         kw = dict(

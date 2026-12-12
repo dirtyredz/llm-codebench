@@ -424,3 +424,20 @@ def test_legacy_claude_run_reports_unknown_effort(tmp_path):
     )
     (tmp_path / "attempts.jsonl").write_text("")
     assert "Effort: unknown (not recorded)" in build_report(tmp_path)
+
+
+def test_subscription_env_strips_session_and_paid_vars(monkeypatch):
+    from llm_codebench.claude_cli import subscription_env
+
+    for k in ("CLAUDE_CODE_ENTRYPOINT", "COMMAND_DECK_PORT", "CLAUDECODE", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(k, "x")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "tok")
+    monkeypatch.setenv("PATH", "p")
+    env = subscription_env()
+    assert not {
+        "CLAUDE_CODE_ENTRYPOINT",
+        "COMMAND_DECK_PORT",
+        "CLAUDECODE",
+        "ANTHROPIC_API_KEY",
+    } & set(env)
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "tok" and env["PATH"] == "p"
