@@ -80,7 +80,7 @@ def test_missing_usage_and_timings_are_null_not_zero():
 
 def test_truncation_flag_in_attempt(tmp_path, monkeypatch):
     monkeypatch.setattr(gen, "ARTIFACTS", tmp_path)
-    monkeypatch.setattr(gen, "_manifest", lambda *a: {"task_ids": []})
+    monkeypatch.setattr(gen, "_manifest", lambda *a: {"task_ids": [], "model": gen.MODEL})
     client = fake_client([[chunk(content="def f0(): pass", finish="length")]])
     run = gen.generate("smoke", limit=1, run_id="t", problems=problems(), client=client)
     row = gen.read_attempts(run / "attempts.jsonl")[0]
@@ -114,7 +114,7 @@ def test_dry_run_makes_no_network_call(capsys):
 
 def test_transport_failure_aborts_but_keeps_completed(tmp_path, monkeypatch):
     monkeypatch.setattr(gen, "ARTIFACTS", tmp_path)
-    monkeypatch.setattr(gen, "_manifest", lambda *a: {"task_ids": []})
+    monkeypatch.setattr(gen, "_manifest", lambda *a: {"task_ids": [], "model": gen.MODEL})
     ok = [chunk(content="def f0(): pass", finish="stop")]
 
     def create(**kw):
@@ -192,7 +192,7 @@ def test_report_without_eval_is_incomplete(tmp_path):
 
 def test_rerun_of_finished_run_makes_no_requests_and_rewrites_override(tmp_path, monkeypatch):
     monkeypatch.setattr(gen, "ARTIFACTS", tmp_path)
-    monkeypatch.setattr(gen, "_manifest", lambda *a: {"task_ids": []})
+    monkeypatch.setattr(gen, "_manifest", lambda *a: {"task_ids": [], "model": gen.MODEL})
     client = fake_client([[chunk(content="def f0(): pass", finish="stop")]])
     run = gen.generate("smoke", limit=1, run_id="t", problems=problems(), client=client)
     (run / "dataset-override.jsonl").unlink()

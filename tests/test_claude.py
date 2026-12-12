@@ -182,3 +182,63 @@ def test_cli_backend_run_with_fake_runner(tmp_path, monkeypatch):
     assert row["cost_usd"] == 0.0123 and row["status"] == "ok"
     m = json.loads((tmp_path / "t" / "manifest.json").read_text())
     assert m["provider"] == "claude-cli" and "subscription" in m["note"]
+
+
+def _cli_runner(seen):
+    def runner(cmd, prompt, cwd, timeout):
+        seen.append(prompt)
+        return NS(returncode=0, stdout=CLI_JSON, stderr="")
+
+    return runner
+
+
+def test_resume_with_different_provider_is_refused_untouched(tmp_path, monkeypatch):
+    seen: list = []
+    monkeypatch.setattr(gen, "ClaudeCli", lambda m, d: ClaudeCli(m, d, runner=_cli_runner(seen)))
+    run(tmp_path, monkeypatch, limit=1, provider="claude-cli", model="claude-sonnet-5-5")
+    d = tmp_path / "t"
+    before = {f.name: f.read_bytes() for f in d.iterdir()}
+    calls: list = []
+    local = NS(chat=NS(completions=NS(create=lambda **kw: calls.append(kw))))
+    with pytest.raises(SystemExit, match="new --run-id"):
+        run(tmp_path, monkeypatch, limit=3, client=local)
+    with pytest.raises(SystemExit, match="new --run-id"):
+        run(tmp_path, monkeypatch, limit=3, provider="claude-cli", model="claude-opus-5-5")
+    assert calls == [] and len(seen) == 1
+    assert {f.name: f.read_bytes() for f in d.iterdir()} == before
+
+
+def test_matching_resume_and_legacy_manifest_resume(tmp_path, monkeypatch):
+    seen: list = []
+    monkeypatch.setattr(gen, "ClaudeCli", lambda m, d: ClaudeCli(m, d, runner=_cli_runner(seen)))
+    run(tmp_path, monkeypatch, limit=1, provider="claude-cli", model="claude-sonnet-5-5")
+    run(tmp_path, monkeypatch, limit=2, provider="claude-cli", model="claude-sonnet-5-5")
+    assert len(seen) == 2
+
+    mp = tmp_path / "t" / "manifest.json"
+    legacy = json.loads(mp.read_text())
+    legacy.pop("provider")
+    legacy["model"] = "qwen4-35b-a3b"
+    mp.write_text(json.dumps(legacy))
+    ok = NS(
+        choices=[
+            NS(delta=NS(content="def f2(): pass", reasoning_content=None), finish_reason="stop")
+        ],
+        usage=None,
+        timings=None,
+    )
+    client = NS(chat=NS(completions=NS(create=lambda **kw: iter([ok]))))
+    run(tmp_path, monkeypatch, limit=3, client=client)
+    assert len(gen.read_attempts(tmp_path / "t" / "attempts.jsonl")) == 3
+
+
+def test_tempdir_cleanup_error_still_returns_completion(monkeypatch):
+    import shutil
+
+    def locked(path, *a, onexc=None, **k):
+        onexc(shutil.os.unlink, path, PermissionError("locked"))
+
+    monkeypatch.setattr(shutil, "rmtree", locked)
+    seen: list = []
+    c = ClaudeCli("claude-sonnet-5-5", 180.0, runner=_cli_runner(seen)).call("p")
+    assert c.text.startswith("```python")

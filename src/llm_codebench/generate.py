@@ -161,8 +161,18 @@ def generate(
     prior = sum(a.get("cost_usd") or 0.0 for a in read_attempts(attempts_path))
     backend = _make_backend(provider, model, client, budget_usd, prior)
 
-    if not (run_dir / "manifest.json").exists():
-        (run_dir / "manifest.json").write_text(
+    manifest_path = run_dir / "manifest.json"
+    if manifest_path.exists():
+        old = json.loads(manifest_path.read_text(encoding="utf-8"))
+        have = (old.get("provider", "local"), old.get("model"))
+        want = (backend.manifest["provider"], backend.manifest["model"])
+        if have != want:
+            raise SystemExit(
+                f"run {run_id} was started with provider/model {have}, not {want}; "
+                "use a new --run-id"
+            )
+    else:
+        manifest_path.write_text(
             json.dumps(_manifest(run_id, suite, task_ids, backend.manifest), indent=2),
             encoding="utf-8",
         )
