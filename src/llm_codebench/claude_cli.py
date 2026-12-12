@@ -90,7 +90,9 @@ class ClaudeCli:
 
     def call(self, prompt: str) -> Completion:
         t0 = self.clock()
-        with tempfile.TemporaryDirectory(prefix="codebench-cli-") as cwd:
+        with tempfile.TemporaryDirectory(
+            prefix="codebench-cli-", ignore_cleanup_errors=True
+        ) as cwd:
             proc = self.runner(build_command(self.model), prompt, cwd, self.deadline_s)
         if proc.returncode != 0:
             raise RuntimeError(f"claude -p exit {proc.returncode}: {proc.stderr[-300:]!r}")
