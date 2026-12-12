@@ -1,3 +1,7 @@
 # ARCHITECTURE
 
-_Seeded at onboarding; fill as the project grows._
+Two sides with one hand-off, the run directory.
+
+1. **Generation (devpc).** `codebench generate` loads HumanEval+ through the EvalPlus data API, sends the task prompt only (never the canonical solution or tests) to gpubox's llama-server over HTTP with the OpenAI SDK (streaming), sanitizes the reply with EvalPlus's sanitizer and writes `artifacts/<run-id>/` (`manifest.json`, `attempts.jsonl`, `samples.jsonl`, and for smoke `dataset-override.jsonl.gz`).
+2. **Scoring (buildhost sandbox).** `codebench score` runs `scripts/buildhost/score-remote.ps1`, which copies the run dir to buildhost, runs the unchanged `evalplus.evaluate` in a no-network Linux container and copies `eval_results.json` and logs to `<run-dir>/eval/`. Generated code never runs on devpc or gpubox.
+3. **Report.** `codebench report` joins `attempts.jsonl` with `eval/eval_results.json` by task id and writes `report.md`. Attempts are never rewritten.
