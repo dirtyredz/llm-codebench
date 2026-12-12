@@ -234,3 +234,18 @@ def test_compare_blocks_mismatched_polyglot_runs(tmp_path, monkeypatch, tree):
 def test_paid_api_provider_refused_for_polyglot(tree):
     with pytest.raises(SystemExit, match="paid API"):
         pg.run_polyglot("full", provider="claude", model="m", root=tree)
+
+
+def test_subset75_is_75_unique_stratified_ids():
+    ids = pg.subset75_ids()
+    assert len(ids) == len(set(ids)) == 75
+    counts = {lang: sum(i.startswith(lang + "/") for i in ids) for lang in pg.LANGUAGES}
+    assert counts == {"cpp": 9, "go": 13, "java": 16, "javascript": 16, "python": 11, "rust": 10}
+    assert json.loads(pg.SUBSET75_FILE.read_text())["dataset_sha"] == pg.POLYGLOT_SHA
+
+
+def test_subset75_ids_exist_in_the_pinned_inventory():
+    root = pg.CHECKOUT
+    if not (root / ".git").exists():
+        pytest.skip("pinned exercise checkout not cloned on this machine")
+    assert not set(pg.subset75_ids()) - set(pg.inventory(root))

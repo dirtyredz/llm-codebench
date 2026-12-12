@@ -16,8 +16,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     g = sub.add_parser("generate", help="HumanEval+: request completions")
     pg = sub.add_parser("polyglot", help="Aider Polyglot: generate, score on buildhost, repair once")
-    for x in (g, pg):
-        _common(x)
+    _common(g, ["smoke", "full"])
+    _common(pg, ["smoke", "subset75", "full"])
     g.add_argument(
         "--budget-usd",
         type=float,
@@ -75,8 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _common(g: argparse.ArgumentParser) -> None:
-    g.add_argument("--suite", choices=["smoke", "full"], required=True)
+def _common(g: argparse.ArgumentParser, suites: list[str]) -> None:
+    g.add_argument("--suite", choices=suites, required=True)
     g.add_argument("--limit", type=int, help="only the first N tasks of the suite")
     g.add_argument("--run-id", help="reuse a run id to resume it")
     g.add_argument("--dry-run", action="store_true", help="list tasks, send no requests")

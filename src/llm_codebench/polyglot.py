@@ -53,6 +53,7 @@ SMOKE_IDS = [
     "python/list-ops",
     "rust/bowling",
 ]
+SUBSET75_FILE = Path(__file__).with_name("polyglot_subset75.json")
 CLAUDE_DEADLINE_S = 600.0
 CAND_TIMEOUT_S = 180  # upstream aider run_unit_tests timeout
 SCORE_PARALLEL = 3
@@ -390,10 +391,22 @@ def _stage(run_dir, trials, exercises, task_ids, stage, call, scorer) -> None:
     _score(run_dir, trials, exercises, stage, pending, scorer)
 
 
+def subset75_ids() -> list[str]:
+    """The committed seeded stratified sample (see scripts/bench/make_subset75.py)."""
+    return json.loads(SUBSET75_FILE.read_text(encoding="utf-8"))["task_ids"]
+
+
 def select_ids(exercises: dict[str, Exercise], suite: str, limit: int | None) -> list[str]:
     if suite == "full" and len(exercises) != EXPECTED_EXERCISES:
         raise SystemExit(f"inventory has {len(exercises)} exercises, expected {EXPECTED_EXERCISES}")
-    ids = SMOKE_IDS if suite == "smoke" else sorted(exercises)
+    if suite == "smoke":
+        ids = SMOKE_IDS
+    elif suite == "subset75":
+        ids = subset75_ids()
+        if missing := [i for i in ids if i not in exercises]:
+            raise SystemExit(f"subset75 ids not in the inventory: {missing[:3]}")
+    else:
+        ids = sorted(exercises)
     return ids[:limit] if limit else list(ids)
 
 
