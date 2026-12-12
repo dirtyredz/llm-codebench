@@ -204,3 +204,20 @@ def test_rerun_of_finished_run_makes_no_requests_and_rewrites_override(tmp_path,
     gen.generate("smoke", limit=1, run_id="t", problems=problems(), client=client)
     assert (run / "dataset-override.jsonl").exists()
     assert len(gen.read_attempts(run / "attempts.jsonl")) == 1
+
+
+def test_thinking_request_uses_card_sampling_and_16k_cap():
+    seen = {}
+
+    def create(**kw):
+        seen.update(kw)
+        return iter([])
+
+    client = NS(chat=NS(completions=NS(create=create)))
+    backend = gen.LocalBackend(client, thinking=True)
+    backend.call("p")
+    assert seen["max_tokens"] == 16384 and seen["timeout"] == 900.0
+    assert (seen["temperature"], seen["top_p"], seen["presence_penalty"]) == (1.0, 0.95, 0.0)
+    assert seen["extra_body"] == {"chat_template_kwargs": {"enable_thinking": True}, "top_k": 20}
+    assert backend.manifest["params"]["thinking"] is True
+    assert backend.manifest["params"]["top_k"] == 20

@@ -79,16 +79,19 @@ def stream_completion(
     max_tokens: int,
     deadline_s: float,
     clock: Callable[[], float] = time.perf_counter,
+    sampling: dict | None = None,
+    extra_body: dict | None = None,
 ) -> Completion:
+    """Default: thinking off, temperature 0. Thinking runs pass `sampling` and `extra_body`."""
     t0 = clock()
     stream = client.chat.completions.create(
         model=model,
         messages=[{"role": "user", "content": prompt}],
         max_tokens=max_tokens,
-        temperature=0,
         stream=True,
         stream_options={"include_usage": True},
-        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
         timeout=deadline_s,
+        **(sampling or {"temperature": 0}),
+        extra_body=extra_body or {"chat_template_kwargs": {"enable_thinking": False}},
     )
     return consume_stream(stream, t0, deadline_s, clock)

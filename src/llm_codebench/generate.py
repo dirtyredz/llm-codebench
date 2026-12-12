@@ -23,6 +23,11 @@ MODEL = "qwen4-35b-a3b"
 MAX_TOKENS = 2048
 DEADLINE_S = 180.0
 GAP_S = 2.0
+# Thinking profile: Qwen card thinking-mode sampling (local-llm README), room for the reasoning.
+THINKING_MAX_TOKENS = 16384
+THINKING_DEADLINE_S = 900.0
+THINKING_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "presence_penalty": 0.0}
+THINKING_EXTRA_BODY = {"chat_template_kwargs": {"enable_thinking": True}, "top_k": 20}
 ARTIFACTS = Path(__file__).resolve().parents[2] / "artifacts"
 
 # prompt-v1. Copied from upstream evalplus 0.3.1: instruction_prefix in evalplus/codegen.py and the
@@ -95,32 +100,55 @@ class LocalBackend:
 
     provider = "local"
 
-    def __init__(self, client):
+    def __init__(self, client, thinking: bool = False):
         self.client = client or OpenAI(base_url=ENDPOINT, api_key="none", max_retries=0)
+        self.thinking = thinking
+        self.max_tokens = THINKING_MAX_TOKENS if thinking else MAX_TOKENS
+        self.deadline_s = THINKING_DEADLINE_S if thinking else DEADLINE_S
+        params = {
+            "max_tokens": self.max_tokens,
+            "temperature": 1.0 if thinking else 0,
+            "thinking": thinking,
+            "deadline_s": self.deadline_s,
+            "gap_s": GAP_S,
+            "retries": 0,
+        }
+        if thinking:
+            params |= {"top_p": 0.95, "top_k": 20, "presence_penalty": 0.0}
         self.manifest = {
             "provider": self.provider,
             "endpoint": ENDPOINT,
             "model": MODEL,
-            "params": {
-                "max_tokens": MAX_TOKENS,
-                "temperature": 0,
-                "thinking": False,
-                "deadline_s": DEADLINE_S,
-                "gap_s": GAP_S,
-                "retries": 0,
-            },
+            "params": params,
         }
 
     def before(self, prompt: str) -> None:
         pass
 
     def call(self, prompt: str):
-        return stream_completion(self.client, MODEL, prompt, MAX_TOKENS, DEADLINE_S)
+        if not self.thinking:
+            return stream_completion(self.client, MODEL, prompt, self.max_tokens, self.deadline_s)
+        return stream_completion(
+            self.client,
+            MODEL,
+            prompt,
+            self.max_tokens,
+            self.deadline_s,
+            sampling=THINKING_SAMPLING,
+            extra_body=THINKING_EXTRA_BODY,
+        )
 
 
-def _make_backend(provider: str, model: str | None, client, budget_usd: float, prior: float):
+def _make_backend(
+    provider: str,
+    model: str | None,
+    client,
+    budget_usd: float,
+    prior: float,
+    thinking: bool = False,
+):
     if provider == "local":
-        return LocalBackend(client)
+        return LocalBackend(client, thinking)
     if not model:
         raise SystemExit(f"--model is required for provider {provider}")
     if provider == "claude-cli":
@@ -143,6 +171,7 @@ def generate(
     provider: str = "local",
     model: str | None = None,
     budget_usd: float = DEFAULT_BUDGET_USD,
+    thinking: bool = False,
 ) -> Path | None:
     problems = problems if problems is not None else get_human_eval_plus()
     task_ids = select_tasks(problems, suite, limit)
@@ -159,7 +188,7 @@ def generate(
     done = {a["task_id"] for a in read_attempts(attempts_path) if a["status"] != "error"}
 
     prior = sum(a.get("cost_usd") or 0.0 for a in read_attempts(attempts_path))
-    backend = _make_backend(provider, model, client, budget_usd, prior)
+    backend = _make_backend(provider, model, client, budget_usd, prior, thinking)
 
     manifest_path = run_dir / "manifest.json"
     if manifest_path.exists():

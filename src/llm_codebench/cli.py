@@ -21,6 +21,11 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--provider", choices=["local", "claude", "claude-cli"], default="local")
     g.add_argument("--model", help="claude model id (claude-sonnet-5-5 | claude-opus-5-5)")
     g.add_argument(
+        "--thinking",
+        action="store_true",
+        help="local provider only: thinking on, Qwen thinking sampling, 16384 max tokens",
+    )
+    g.add_argument(
         "--budget-usd",
         type=float,
         default=DEFAULT_BUDGET_USD,
@@ -41,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
             provider=args.provider,
             model=args.model,
             budget_usd=args.budget_usd,
+            thinking=args.thinking,
         )
         if run_dir:
             print(f"run dir: {run_dir}")
