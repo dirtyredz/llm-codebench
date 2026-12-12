@@ -173,6 +173,8 @@ def generate(
     budget_usd: float = DEFAULT_BUDGET_USD,
     thinking: bool = False,
 ) -> Path | None:
+    if thinking and provider != "local":
+        raise SystemExit(f"--thinking only applies to provider local, not {provider}")
     problems = problems if problems is not None else get_human_eval_plus()
     task_ids = select_tasks(problems, suite, limit)
     if dry_run:
@@ -193,11 +195,19 @@ def generate(
     manifest_path = run_dir / "manifest.json"
     if manifest_path.exists():
         old = json.loads(manifest_path.read_text(encoding="utf-8"))
-        have = (old.get("provider", "local"), old.get("model"))
-        want = (backend.manifest["provider"], backend.manifest["model"])
+        have = (
+            old.get("provider", "local"),
+            old.get("model"),
+            bool(old.get("params", {}).get("thinking", False)),
+        )
+        want = (
+            backend.manifest["provider"],
+            backend.manifest["model"],
+            bool(backend.manifest["params"].get("thinking", False)),
+        )
         if have != want:
             raise SystemExit(
-                f"run {run_id} was started with provider/model {have}, not {want}; "
+                f"run {run_id} was started with provider/model/thinking {have}, not {want}; "
                 "use a new --run-id"
             )
     else:

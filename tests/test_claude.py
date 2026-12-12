@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from types import SimpleNamespace as NS
 
 import pytest
-from test_unit import problems
+from test_unit import chunk, problems
 
 from llm_codebench import generate as gen
 from llm_codebench.claude import cost_usd, stream_claude, worst_case_usd
@@ -242,3 +242,46 @@ def test_tempdir_cleanup_error_still_returns_completion(monkeypatch):
     seen: list = []
     c = ClaudeCli("claude-sonnet-5-5", 180.0, runner=_cli_runner(seen)).call("p")
     assert c.text.startswith("```python")
+
+
+def _local_client(calls):
+    def create(**kw):
+        calls.append(kw)
+        return iter([chunk(content="def f0(): pass", finish="stop")])
+
+    return NS(chat=NS(completions=NS(create=create)))
+
+
+@pytest.mark.parametrize("first,second", [(False, True), (True, False)])
+def test_resume_with_flipped_thinking_is_refused_untouched(tmp_path, monkeypatch, first, second):
+    calls: list = []
+    client = _local_client(calls)
+    run(tmp_path, monkeypatch, limit=1, client=client, thinking=first)
+    d = tmp_path / "t"
+    before = {f.name: f.read_bytes() for f in d.iterdir()}
+    with pytest.raises(SystemExit, match="new --run-id"):
+        run(tmp_path, monkeypatch, limit=3, client=client, thinking=second)
+    assert len(calls) == 1
+    assert {f.name: f.read_bytes() for f in d.iterdir()} == before
+    run(tmp_path, monkeypatch, limit=2, client=client, thinking=first)
+    assert len(calls) == 2
+
+
+def test_legacy_manifest_without_thinking_resumes_as_off(tmp_path, monkeypatch):
+    calls: list = []
+    client = _local_client(calls)
+    run(tmp_path, monkeypatch, limit=1, client=client)
+    mp = tmp_path / "t" / "manifest.json"
+    m = json.loads(mp.read_text())
+    del m["params"]["thinking"]
+    mp.write_text(json.dumps(m))
+    run(tmp_path, monkeypatch, limit=2, client=client)
+    assert len(calls) == 2
+    with pytest.raises(SystemExit, match="new --run-id"):
+        run(tmp_path, monkeypatch, limit=3, client=client, thinking=True)
+
+
+def test_thinking_with_non_local_provider_is_refused(tmp_path, monkeypatch):
+    with pytest.raises(SystemExit, match="--thinking"):
+        run(tmp_path, monkeypatch, limit=1, provider="claude-cli", model="m", thinking=True)
+    assert not (tmp_path / "t").exists()
