@@ -18,3 +18,10 @@ Validation: none (benchmark run; results come from the unchanged EvalPlus evalua
 
 ## Fast gate
 `uv run ruff check . && uv run ruff format --check . && uv run vulture && uv run pytest tests/test_unit.py tests/test_claude.py -q`
+
+## Validation (amended 2026-12-12 per Skippy; replaces the earlier `Validation: none`)
+- Metric: resume and flag behaviour of `codebench generate` (local provider), plus published numbers matching saved evidence.
+- Method: the independent `validator` runs one scripted check (stub OpenAI client, no GPU box, no network, temp artifacts dir) on the before SHA 16716ac and the after SHA 8c2f671 (via git worktrees), same driver both times. Report goes to `.tmp/validator-report.md`.
+- Legs: (a) resuming a run id with a different thinking mode is rejected before any request or artifact write; (b) resuming with the same mode continues; (c) `--thinking` with provider claude/claude-cli is rejected; (d) the 4 rows of docs/results/2026-12-12-qwen-thinking.md equal the saved buildhost verdicts in artifacts/*/eval/eval_results.json.
+- Target: all four legs pass on 8c2f671, with (a) failing on 16716ac (the before; (a) and (c) cannot even be expressed before, so a rejection missing there is the expected FAIL).
+- Baseline: measured on 16716ac by the validator before judging the after.
