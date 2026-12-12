@@ -82,3 +82,18 @@ Nothing else was installed on buildhost (no tools under `C:\Tools`, no scheduled
   (local build, ids differ per build), base pinned `ganler/evalplus@sha256:26b118098bef281fe8dfe999bf05f1d5b45374b4e6c00161ec0f30592aef4740`.
 - Known upstream quirk: the unchanged evaluator fails the canonical solution of `HumanEval/32` (`find_zero`) even
   unrestricted, so a perfect model scores 163/164 on the full suite; the self-test expects exactly that.
+
+## Polyglot image
+
+`codebench-polyglot:1` (built by `setup-sandbox.ps1 -Polyglot` from `polyglot/Dockerfile`) carries the Aider
+Polyglot exercises pinned to commit `7e0611e`, the six toolchains (Go, Node, Rust, JDK 21 + Gradle 8.7, Python
+3.11, cmake/g++) and every dependency, fetched at build time (Gradle, cargo and npm caches are warmed; scoring
+runs offline). `polyglot/grade.sh` is the trusted grader: it copies one exercise, overlays only the candidate's
+editable files, activates all tests as upstream does (ignored Rust, `@Disabled` Java, `xtest` JS, all C++ cases)
+and exits 0 pass / 10 fail / 11 timeout; anything else is an infrastructure failure.
+
+Isolation is the same as the EvalPlus sandbox (no network, read-only root, uid 10001, caps dropped, pid, memory
+and CPU limits), one container per candidate, run by `remote/cb-polyglot-score.sh` through the same resource gate.
+`pytest tests/test_sandbox.py -k polyglot` (with `CODEBENCH_SANDBOX=1`) checks a reference pass and starter
+fail for each language and that every test ran; the Java check uses `transpose` because `bowling`'s reference
+needs a second helper file that is not an editable file.

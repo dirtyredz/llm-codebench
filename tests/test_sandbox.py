@@ -46,7 +46,7 @@ POLYGLOT_CHECKS = {
         r"All tests passed \(\d+ assertions? in (\d+) test cases?\)",
     ),
     "go/bowling": (None, None),
-    "java/bowling": (r"@Test", None),
+    "java/transpose": (r"@Test", None),
     "javascript/bowling": (r"\bx?test\(", r"Tests:\s+(\d+) passed, \d+ total"),
     "python/bowling": (r"def test_", r"(\d+) passed"),
     "rust/bowling": (r"#\[test\]", r"test result: ok\. (\d+) passed; 0 failed; 0 ignored"),
