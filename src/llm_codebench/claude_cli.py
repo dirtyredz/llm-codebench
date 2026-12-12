@@ -1,6 +1,7 @@
 """Claude Code (`claude -p`) backend on the subscription: no API key, cost recorded not capped."""
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -10,9 +11,20 @@ from llm_codebench.stream import Completion
 
 SYSTEM_PROMPT = "You are a helpful programming assistant. Answer exactly as the user asks."
 NOTE = "Claude Code harness on subscription (claude -p); not directly comparable to a raw API call"
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+# Removed from the child environment so `claude -p` can only authenticate with the subscription
+# login; any of these would route requests to paid API billing or another provider.
+PAID_ENV = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+)
 
 
-def build_command(model: str) -> list[str]:
+def build_command(model: str, effort: str) -> list[str]:
     return [
         shutil.which("claude") or "claude",
         "-p",
@@ -29,7 +41,13 @@ def build_command(model: str) -> list[str]:
         "--disable-slash-commands",
         "--setting-sources",
         "",
+        "--effort",
+        effort,
     ]
+
+
+def subscription_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if k not in PAID_ENV}
 
 
 def default_runner(cmd: list[str], prompt: str, cwd: str, timeout: float):
@@ -41,7 +59,16 @@ def default_runner(cmd: list[str], prompt: str, cwd: str, timeout: float):
         text=True,
         encoding="utf-8",
         timeout=timeout,
+        env=subscription_env(),
     )
+
+
+def cli_version() -> str | None:
+    try:
+        out = default_runner([shutil.which("claude") or "claude", "--version"], "", ".", 60)
+        return out.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def parse_result(stdout: str, latency_s: float) -> Completion:
@@ -63,6 +90,7 @@ def parse_result(stdout: str, latency_s: float) -> Completion:
         output_tok_per_s=(out_tok / latency_s if out_tok and latency_s else None),
         server_decode_tok_s=None,
         cost_usd=data.get("total_cost_usd"),
+        served_model=",".join(sorted(data.get("modelUsage") or {})) or None,
     )
 
 
@@ -70,18 +98,30 @@ class ClaudeCli:
     provider = "claude-cli"
 
     def __init__(
-        self, model: str, deadline_s: float, runner=default_runner, clock=time.perf_counter
+        self,
+        model: str,
+        effort: str,
+        deadline_s: float,
+        runner=default_runner,
+        clock=time.perf_counter,
+        version=cli_version,
     ):
-        self.model, self.deadline_s, self.runner, self.clock = model, deadline_s, runner, clock
+        if effort not in EFFORTS:
+            raise SystemExit(f"--effort must be one of {', '.join(EFFORTS)} for claude-cli")
+        self.model, self.effort, self.deadline_s = model, effort, deadline_s
+        self.runner, self.clock = runner, clock
         self.manifest = {
             "provider": self.provider,
             "model": model,
             "note": NOTE,
+            "cli_version": version(),
             "params": {
-                "command": build_command(model)[1:],
+                "command": build_command(model, effort)[1:],
+                "effort": effort,
                 "deadline_s": deadline_s,
                 "retries": 0,
-                "cost_cap": "none (subscription; cost_usd recorded only)",
+                "billing": "subscription only; paid-API variables removed: " + ", ".join(PAID_ENV),
+                "cost_cap": "none (subscription; cost_usd is the CLI's notional figure)",
             },
         }
 
@@ -93,7 +133,7 @@ class ClaudeCli:
         with tempfile.TemporaryDirectory(
             prefix="codebench-cli-", ignore_cleanup_errors=True
         ) as cwd:
-            proc = self.runner(build_command(self.model), prompt, cwd, self.deadline_s)
+            proc = self.runner(build_command(self.model, self.effort), prompt, cwd, self.deadline_s)
         if proc.returncode != 0:
             raise RuntimeError(f"claude -p exit {proc.returncode}: {proc.stderr[-300:]!r}")
         return parse_result(proc.stdout, self.clock() - t0)

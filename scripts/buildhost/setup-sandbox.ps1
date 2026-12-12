@@ -17,13 +17,17 @@
   Also score all 164 canonical solutions in the self-test.
 .PARAMETER SkipSelfTest
   Stop after the image build.
+.PARAMETER Polyglot
+  Also build the Aider Polyglot scoring image codebench-polyglot:1 from polyglot/Dockerfile (network at
+  build time only). Its per-language known-pass/known-fail check is the sandbox test
+  (CODEBENCH_SANDBOX=1 uv run pytest -m sandbox tests/test_sandbox.py).
 
 .EXAMPLE
   scripts\buildhost\setup-sandbox.ps1 -DryRun
   scripts\buildhost\setup-sandbox.ps1 -Full
 #>
 [CmdletBinding()]
-param([switch]$DryRun, [switch]$Full, [switch]$SkipSelfTest)
+param([switch]$DryRun, [switch]$Full, [switch]$SkipSelfTest, [switch]$Polyglot)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'buildhost-common.ps1')
 Initialize-BuildhostRun 'buildhost-setup-sandbox' $DryRun.IsPresent
@@ -48,6 +52,11 @@ if (-not $DryRun) { Invoke-buildhost 'wsl --terminate codebench' | Out-Null }   
 
 Write-Log 'step 4/5: scoring image'
 if ((Invoke-BuildhostWsl 'cb-image.sh' '' -Session -Name 'image' -TimeoutSec 1800) -ne 0) { Complete-BuildhostRun 6 'image build failed' }
+
+if ($Polyglot) {
+  Write-Log 'step 4b/5: polyglot scoring image'
+  if ((Invoke-BuildhostWsl 'cb-polyglot-image.sh' '' -Session -Name 'polyglot-image' -TimeoutSec 5400) -ne 0) { Complete-BuildhostRun 6 'polyglot image build failed' }
+}
 
 if ($SkipSelfTest) {
   Write-Log 'step 5/5 skipped (-SkipSelfTest)'

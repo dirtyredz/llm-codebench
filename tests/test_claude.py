@@ -150,7 +150,7 @@ CLI_JSON = json.dumps(
 
 
 def test_cli_command_and_parse():
-    cmd = build_command("claude-opus-5-5")
+    cmd = build_command("claude-opus-5-5", "medium")
     assert cmd[1:8] == [
         "-p",
         "--model",
@@ -161,6 +161,7 @@ def test_cli_command_and_parse():
         "",
     ]
     assert "--no-session-persistence" in cmd and "--strict-mcp-config" in cmd
+    assert cmd[-2:] == ["--effort", "medium"]
     c = parse_result(CLI_JSON, 2.0)
     assert c.text.startswith("```python") and c.cost_usd == 0.0123
     assert (c.prompt_tokens, c.completion_tokens, c.finish_reason) == (15, 7, "stop")
@@ -175,8 +176,17 @@ def test_cli_backend_run_with_fake_runner(tmp_path, monkeypatch):
         seen.append((cmd, prompt, cwd, timeout))
         return NS(returncode=0, stdout=CLI_JSON, stderr="")
 
-    monkeypatch.setattr(gen, "ClaudeCli", lambda m, d: ClaudeCli(m, d, runner=runner))
-    run(tmp_path, monkeypatch, limit=1, provider="claude-cli", model="claude-sonnet-5-5")
+    monkeypatch.setattr(
+        gen, "ClaudeCli", lambda m, e, d: ClaudeCli(m, e, d, runner=runner, version=lambda: "t")
+    )
+    run(
+        tmp_path,
+        monkeypatch,
+        limit=1,
+        provider="claude-cli",
+        model="claude-sonnet-5-5",
+        effort="medium",
+    )
     assert seen[0][1].startswith(gen.INSTRUCTION_PREFIX) and seen[0][3] == 180.0
     row = gen.read_attempts(tmp_path / "t" / "attempts.jsonl")[0]
     assert row["cost_usd"] == 0.0123 and row["status"] == "ok"
@@ -194,8 +204,19 @@ def _cli_runner(seen):
 
 def test_resume_with_different_provider_is_refused_untouched(tmp_path, monkeypatch):
     seen: list = []
-    monkeypatch.setattr(gen, "ClaudeCli", lambda m, d: ClaudeCli(m, d, runner=_cli_runner(seen)))
-    run(tmp_path, monkeypatch, limit=1, provider="claude-cli", model="claude-sonnet-5-5")
+    monkeypatch.setattr(
+        gen,
+        "ClaudeCli",
+        lambda m, e, d: ClaudeCli(m, e, d, runner=_cli_runner(seen), version=lambda: "t"),
+    )
+    run(
+        tmp_path,
+        monkeypatch,
+        limit=1,
+        provider="claude-cli",
+        model="claude-sonnet-5-5",
+        effort="medium",
+    )
     d = tmp_path / "t"
     before = {f.name: f.read_bytes() for f in d.iterdir()}
     calls: list = []
@@ -203,21 +224,47 @@ def test_resume_with_different_provider_is_refused_untouched(tmp_path, monkeypat
     with pytest.raises(SystemExit, match="new --run-id"):
         run(tmp_path, monkeypatch, limit=3, client=local)
     with pytest.raises(SystemExit, match="new --run-id"):
-        run(tmp_path, monkeypatch, limit=3, provider="claude-cli", model="claude-opus-5-5")
+        run(
+            tmp_path,
+            monkeypatch,
+            limit=3,
+            provider="claude-cli",
+            model="claude-opus-5-5",
+            effort="medium",
+        )
     assert calls == [] and len(seen) == 1
     assert {f.name: f.read_bytes() for f in d.iterdir()} == before
 
 
 def test_matching_resume_and_legacy_manifest_resume(tmp_path, monkeypatch):
     seen: list = []
-    monkeypatch.setattr(gen, "ClaudeCli", lambda m, d: ClaudeCli(m, d, runner=_cli_runner(seen)))
-    run(tmp_path, monkeypatch, limit=1, provider="claude-cli", model="claude-sonnet-5-5")
-    run(tmp_path, monkeypatch, limit=2, provider="claude-cli", model="claude-sonnet-5-5")
+    monkeypatch.setattr(
+        gen,
+        "ClaudeCli",
+        lambda m, e, d: ClaudeCli(m, e, d, runner=_cli_runner(seen), version=lambda: "t"),
+    )
+    run(
+        tmp_path,
+        monkeypatch,
+        limit=1,
+        provider="claude-cli",
+        model="claude-sonnet-5-5",
+        effort="medium",
+    )
+    run(
+        tmp_path,
+        monkeypatch,
+        limit=2,
+        provider="claude-cli",
+        model="claude-sonnet-5-5",
+        effort="medium",
+    )
     assert len(seen) == 2
 
     mp = tmp_path / "t" / "manifest.json"
     legacy = json.loads(mp.read_text())
     legacy.pop("provider")
+    legacy.pop("fingerprint")
     legacy["model"] = "qwen4-35b-a3b"
     mp.write_text(json.dumps(legacy))
     ok = NS(
@@ -240,7 +287,9 @@ def test_tempdir_cleanup_error_still_returns_completion(monkeypatch):
 
     monkeypatch.setattr(shutil, "rmtree", locked)
     seen: list = []
-    c = ClaudeCli("claude-sonnet-5-5", 180.0, runner=_cli_runner(seen)).call("p")
+    c = ClaudeCli(
+        "claude-sonnet-5-5", "medium", 180.0, runner=_cli_runner(seen), version=lambda: "t"
+    ).call("p")
     assert c.text.startswith("```python")
 
 

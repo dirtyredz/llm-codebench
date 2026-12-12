@@ -21,6 +21,7 @@ class Completion:
     output_tok_per_s: float | None
     server_decode_tok_s: float | None
     cost_usd: float | None = None
+    served_model: str | None = None
 
 
 def consume_stream(

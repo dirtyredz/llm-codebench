@@ -69,13 +69,18 @@ function Receive-FromBuildhost([string]$RemotePathFwd, [string]$LocalDir) {
   return (Invoke-Logged 'scp' @('-q', '-r', "buildhost:$RemotePathFwd", $LocalDir))
 }
 
-# Stages remote/* and sandbox/Dockerfile into G:\llm-codebench-ci\bin on buildhost.
+# Stages remote/* and sandbox/Dockerfile into G:\llm-codebench-ci\bin, polyglot/* into bin\polyglot on buildhost.
 function Sync-BuildhostBin {
   $code = Invoke-buildhost "New-Item -ItemType Directory -Force $($script:BuildhostRoot)\bin, $($script:BuildhostRoot)\runs, $($script:BuildhostRoot)\logs | Out-Null" -Mutating
   if ($code -ne 0) { return $code }
   $files = @(Get-ChildItem (Join-Path $script:ScriptsDir 'remote') -File | ForEach-Object { $_.FullName }) +
            (Join-Path $script:ScriptsDir 'sandbox/Dockerfile')
   $code = Send-ToBuildhost $files "$($script:BuildhostRootFwd)/bin/"
+  if ($code -ne 0) { return $code }
+  $code = Invoke-buildhost "New-Item -ItemType Directory -Force $($script:BuildhostRoot)\bin\polyglot | Out-Null" -Mutating
+  if ($code -ne 0) { return $code }
+  $polyglot = @(Get-ChildItem (Join-Path $script:ScriptsDir 'polyglot') -File | ForEach-Object { $_.FullName })
+  $code = Send-ToBuildhost $polyglot "$($script:BuildhostRootFwd)/bin/polyglot/"
   if ($code -ne 0) { return $code }
   return (Sync-BuildhostReadme)
 }

@@ -15,9 +15,11 @@
 .PARAMETER RunDir
   Local directory containing samples.jsonl [and optional dataset-override.jsonl].
 .PARAMETER Dataset
-  Only "humaneval" is supported.
+  "humaneval", or "polyglot": RunDir is a polyglot batch dir holding batch.tar (index.tsv + cands/);
+  each candidate is graded in its own container by cb-polyglot-score.sh and <RunDir>\eval\ gets
+  results/<key>.json, logs/<key>.log and image-id. Partial results are copied back even on failure.
 .PARAMETER Parallel
-  Evaluator worker processes (default 1).
+  Evaluator worker processes (default 1); polyglot: concurrent candidate containers.
 .PARAMETER TimeoutSec
   Outer timeout for the container run (default 1800).
 .PARAMETER DryRun
@@ -29,7 +31,7 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][string]$RunDir,
-  [ValidateSet('humaneval')][string]$Dataset = 'humaneval',
+  [ValidateSet('humaneval', 'polyglot')][string]$Dataset = 'humaneval',
   [ValidateRange(1, 8)][int]$Parallel = 1,
   [int]$TimeoutSec = 1800,
   [switch]$DryRun
@@ -39,6 +41,27 @@ $ErrorActionPreference = 'Stop'
 Initialize-BuildhostRun 'buildhost-score-remote' $DryRun.IsPresent
 
 $RunDir = (Resolve-Path -LiteralPath $RunDir).Path
+if ($Dataset -eq 'polyglot') {
+  $batch = Join-Path $RunDir 'batch.tar'
+  if (-not (Test-Path -LiteralPath $batch)) { Complete-BuildhostRun 2 "missing $batch" }
+  $runId = '{0}-{1}' -f ((Split-Path -Leaf $RunDir) -replace '[^A-Za-z0-9_-]', '_'), (Get-Date -Format 'yyyyMMddHHmmss')
+  $remoteRunFwd = "$($script:BuildhostRootFwd)/runs/$runId"
+  Write-Log "polyglot batch, run id: $runId"
+  if ((Invoke-buildhost 'hostname') -ne 0) { Complete-BuildhostRun 3 'buildhost not reachable over ssh (ssh buildhost)' }
+  if ((Sync-BuildhostBin) -ne 0) { Complete-BuildhostRun 3 'staging scripts failed' }
+  if ((Invoke-buildhost "New-Item -ItemType Directory -Force $($script:BuildhostRoot)\runs\$runId\in | Out-Null" -Mutating) -ne 0) { Complete-BuildhostRun 3 'cannot create remote run dir' }
+  if ((Send-ToBuildhost @($batch) "$remoteRunFwd/in/") -ne 0) { Complete-BuildhostRun 3 'copy to buildhost failed' }
+  $code = Invoke-BuildhostWsl 'cb-polyglot-score.sh' "$runId,180,$Parallel" -Session -Name "polyglot-$runId" -TimeoutSec $TimeoutSec
+  if ($DryRun) { Complete-BuildhostRun 0 }
+  $evalDir = Join-Path $RunDir 'eval'
+  if (Test-Path -LiteralPath $evalDir) { Remove-Item -LiteralPath $evalDir -Recurse -Force }
+  if ((Receive-FromBuildhost "$remoteRunFwd/eval" $RunDir) -ne 0) { Complete-BuildhostRun 10 'copying results back failed' }
+  $n = @(Get-ChildItem (Join-Path $evalDir 'results') -Filter *.json -ErrorAction SilentlyContinue).Count
+  Write-Log "polyglot results copied back: $n candidate verdict files in $evalDir"
+  if ($code -eq 124) { Complete-BuildhostRun 8 "scoring timed out after $TimeoutSec s" }
+  if ($code -ne 0) { Complete-BuildhostRun 9 "polyglot scoring incomplete (exit $code); see G:\llm-codebench-ci\logs on buildhost" }
+  Complete-BuildhostRun 0
+}
 $samples = Join-Path $RunDir 'samples.jsonl'
 $override = Join-Path $RunDir 'dataset-override.jsonl'
 if (-not (Test-Path -LiteralPath $samples)) { Complete-BuildhostRun 2 "missing $samples" }
