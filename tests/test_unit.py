@@ -221,3 +221,123 @@ def test_thinking_request_uses_card_sampling_and_16k_cap():
     assert seen["extra_body"] == {"chat_template_kwargs": {"enable_thinking": True}, "top_k": 20}
     assert backend.manifest["params"]["thinking"] is True
     assert backend.manifest["params"]["top_k"] == 20
+
+
+def test_wilson_known_endpoints():
+    from llm_codebench.statistics import wilson
+
+    lo, hi = wilson(156, 164)
+    assert (round(lo, 4), round(hi, 4)) == (0.9067, 0.9751)
+    assert wilson(0, 10)[0] == 0.0 and wilson(10, 10)[1] == 1.0
+
+
+def test_exact_mcnemar_known_values():
+    from llm_codebench.statistics import mcnemar_exact
+
+    assert mcnemar_exact(2, 2) == 1.0
+    assert mcnemar_exact(0, 0) == 1.0
+    assert mcnemar_exact(0, 6) == pytest.approx(0.03125)
+    assert mcnemar_exact(1, 9) == pytest.approx(0.021484375)
+
+
+def test_paired_difference_zero_and_order_invariant():
+    from llm_codebench import statistics as st
+
+    a = {f"T/{i}": [i % 2 == 0, True, i % 3 == 0] for i in range(30)}
+    d = st.paired_difference(a, dict(a))
+    assert d["diff"] == 0 and d["lo"] == 0 and d["hi"] == 0
+    b = {t: [not x for x in v] for t, v in a.items()}
+    shuffled = dict(reversed(list(a.items())))
+    assert st.paired_difference(a, b) == st.paired_difference(shuffled, b)
+    assert st.bootstrap_mean(a) == st.bootstrap_mean(shuffled)
+    with pytest.raises(ValueError):
+        st.paired_difference(a, {"T/0": [True]})
+    assert st.bonferroni_level(0.95, 3) == pytest.approx(1 - 0.05 / 3)
+
+
+def test_five_trials_identical_answers_stay_separate(tmp_path, monkeypatch):
+    monkeypatch.setattr(gen, "ARTIFACTS", tmp_path)
+    monkeypatch.setattr(gen, "get_human_eval_plus_hash", lambda: "h")
+    calls: list = []
+
+    def create(**kw):
+        calls.append(kw)
+        return iter([chunk(content="def f0(): pass", finish="stop")])
+
+    client = NS(chat=NS(completions=NS(create=create)))
+    run = gen.generate(
+        "smoke",
+        limit=2,
+        run_id="t",
+        problems=problems(),
+        client=client,
+        sleep=lambda s: None,
+        samples=5,
+    )
+    dirs = sorted(p.name for p in run.iterdir() if p.is_dir())
+    assert dirs == [f"trial-{k}" for k in range(1, 6)] and len(calls) == 10
+    for k in range(1, 6):
+        rows = gen.read_attempts(run / f"trial-{k}" / "attempts.jsonl")
+        assert [r["trial"] for r in rows] == [k, k]
+        assert (run / f"trial-{k}" / "samples.jsonl").exists()
+        assert (run / f"trial-{k}" / "dataset-override.jsonl").exists()
+    gen.generate("smoke", limit=2, run_id="t", problems=problems(), client=client, samples=5)
+    assert len(calls) == 10
+    with pytest.raises(SystemExit, match="samples"):
+        gen.generate("smoke", limit=2, run_id="t", problems=problems(), client=client, samples=3)
+
+
+def test_transport_error_resumes_into_the_same_trial_slot(tmp_path, monkeypatch):
+    monkeypatch.setattr(gen, "ARTIFACTS", tmp_path)
+    monkeypatch.setattr(gen, "get_human_eval_plus_hash", lambda: "h")
+    state = {"n": 0}
+
+    def create(**kw):
+        state["n"] += 1
+        if state["n"] == 3:
+            raise ConnectionError("down")
+        return iter([chunk(content="def f0(): pass", finish="stop")])
+
+    client = NS(chat=NS(completions=NS(create=create)))
+    kw = dict(limit=2, run_id="t", problems=problems(), client=client, sleep=lambda s: None)
+    with pytest.raises(SystemExit):
+        gen.generate("smoke", samples=2, **kw)
+    gen.generate("smoke", samples=2, **kw)
+    rows = gen.read_attempts(tmp_path / "t" / "trial-2" / "attempts.jsonl")
+    assert [(r["task_id"], r["status"]) for r in rows] == [
+        ("HumanEval/0", "error"),
+        ("HumanEval/0", "ok"),
+        ("HumanEval/1", "ok"),
+    ]
+    assert len(gen.read_attempts(tmp_path / "t" / "trial-1" / "attempts.jsonl")) == 2
+
+
+def test_multi_trial_report_and_compare(tmp_path):
+    from llm_codebench.report import compare
+
+    ids = ["HumanEval/0", "HumanEval/1"]
+
+    def mk(name, passes):
+        d = tmp_path / name
+        d.mkdir()
+        m = {"run_id": name, "suite": "smoke", "model": "m", "task_ids": ids, "samples": 2}
+        for k, p in enumerate(passes, 1):
+            (d / f"trial-{k}").mkdir()
+            make_run(
+                d / f"trial-{k}",
+                ids,
+                [att(t) for t in ids],
+                {t: res("pass", "pass" if ok else "fail") for t, ok in zip(ids, p, strict=True)},
+            )
+            (d / "manifest.json").write_text(json.dumps(m))
+        return d
+
+    a = mk("a", [(True, True), (True, False)])
+    b = mk("b", [(True, False), (True, False)])
+    text = build_report(a)
+    assert "| Trial |" in text and "mean 75.0% over 2 tasks x 2 trials" in text
+    out = compare([a, b])
+    assert "+25.0 pp" in out and "| HumanEval/1 | 1/2 | 0/2 | a |" in out
+    (b / "trial-2" / "eval" / "eval_results.json").unlink()
+    with pytest.raises(SystemExit, match="incomplete"):
+        compare([a, b])

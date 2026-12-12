@@ -334,3 +334,93 @@ def test_thinking_with_non_local_provider_is_refused(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="--thinking"):
         run(tmp_path, monkeypatch, limit=1, provider="claude-cli", model="m", thinking=True)
     assert not (tmp_path / "t").exists()
+
+
+def test_effort_reaches_the_subprocess_and_is_required(tmp_path, monkeypatch):
+    seen: list = []
+
+    def runner(cmd, prompt, cwd, timeout):
+        seen.append(cmd)
+        return NS(returncode=0, stdout=CLI_JSON, stderr="")
+
+    monkeypatch.setattr(
+        gen, "ClaudeCli", lambda m, e, d: ClaudeCli(m, e, d, runner=runner, version=lambda: "9.9")
+    )
+    monkeypatch.setattr(gen, "ARTIFACTS", tmp_path)
+    monkeypatch.setattr(gen, "get_human_eval_plus_hash", lambda: "h")
+    for model in ("claude-sonnet-5-5", "claude-opus-5-5"):
+        seen.clear()
+        gen.generate(
+            "smoke",
+            limit=1,
+            run_id=model,
+            problems=problems(),
+            provider="claude-cli",
+            model=model,
+            effort="medium",
+        )
+        assert seen[0][seen[0].index("--effort") + 1] == "medium"
+        m = json.loads((tmp_path / model / "manifest.json").read_text())
+        assert m["params"]["effort"] == "medium" and m["cli_version"] == "9.9"
+    with pytest.raises(SystemExit, match="--effort is required"):
+        run(tmp_path, monkeypatch, limit=1, provider="claude-cli", model="claude-opus-5-5")
+    with pytest.raises(SystemExit, match="only applies to provider claude-cli"):
+        run(tmp_path, monkeypatch, limit=1, effort="high")
+
+
+def test_changed_effort_refuses_resume_before_any_request(tmp_path, monkeypatch):
+    seen: list = []
+    monkeypatch.setattr(
+        gen,
+        "ClaudeCli",
+        lambda m, e, d: ClaudeCli(m, e, d, runner=_cli_runner(seen), version=lambda: "t"),
+    )
+    run(
+        tmp_path, monkeypatch, limit=1, provider="claude-cli", model="claude-opus-5-5", effort="low"
+    )
+    d = tmp_path / "t"
+    before = {f.name: f.read_bytes() for f in d.iterdir()}
+    with pytest.raises(SystemExit, match="params"):
+        run(
+            tmp_path,
+            monkeypatch,
+            limit=2,
+            provider="claude-cli",
+            model="claude-opus-5-5",
+            effort="medium",
+        )
+    assert len(seen) == 1 and {f.name: f.read_bytes() for f in d.iterdir()} == before
+
+
+def test_cli_child_env_has_no_paid_api_credentials(monkeypatch):
+    from llm_codebench import claude_cli
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-paid")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://example.invalid")
+    captured = {}
+
+    def fake_run(cmd, **kw):
+        captured.update(kw)
+        return NS(returncode=0, stdout=CLI_JSON, stderr="")
+
+    monkeypatch.setattr(claude_cli.subprocess, "run", fake_run)
+    ClaudeCli("claude-opus-5-5", "medium", 180.0, version=lambda: "t").call("p")
+    assert "ANTHROPIC_API_KEY" not in captured["env"]
+    assert "ANTHROPIC_BASE_URL" not in captured["env"] and "PATH" in captured["env"]
+
+
+def test_legacy_claude_run_reports_unknown_effort(tmp_path):
+    (tmp_path / "manifest.json").write_text(
+        json.dumps(
+            {
+                "run_id": "r",
+                "suite": "full",
+                "model": "m",
+                "provider": "claude-cli",
+                "task_ids": ["HumanEval/0"],
+                "params": {},
+            }
+        )
+    )
+    (tmp_path / "attempts.jsonl").write_text("")
+    assert "Effort: unknown (not recorded)" in build_report(tmp_path)

@@ -254,8 +254,11 @@ def _score(run_dir, trials, exercises, stage, candidates, scorer) -> None:
     """Score {(trial, task_id): files} in one buildhost batch; record every verdict that came back."""
     if not candidates:
         return
-    batch = run_dir / "score" / f"s{stage}-{datetime.now(UTC):%Y%m%dT%H%M%S}"
-    batch.mkdir(parents=True)
+    score_dir = run_dir / "score"
+    score_dir.mkdir(exist_ok=True)
+    n = len(list(score_dir.iterdir())) + 1
+    batch = score_dir / f"{n:03d}-s{stage}-{datetime.now(UTC):%Y%m%dT%H%M%S}"
+    batch.mkdir()
     keys = {}
     with tarfile.open(batch / "batch.tar", "w") as tar:
         index = []
