@@ -1,5 +1,7 @@
 ## Chosen scope (orchestrator, 2026-12-13; trimmer report weighed against the Astra draft)
 
+**Owner approval 2026-12-13 (via Skippy):** scope approved as above ($0; qwen off+low x2, Haiku x1) with ONE change: the human summary review is replaced by an agent grader (Sonnet via `claude -p`, subscription, fixed rubric, scored against the frozen references, blind to which model answered, temperature-free/one call per response, rubric + grader prompt hash recorded in the manifest). Voice family and voice-load are out (owned by the local-llm lead). Build now; run inference ONLY after Skippy gives a GPU-box window (do not start the qwen phases before then). Deterministic graders stay for triage/tagging/extraction/Q&A; the Sonnet grader covers summaries (and any free-text answer without an exact reference). Grader calls add about 100 Sonnet calls (about +0.2-0.5 pp weekly pool).
+
 Mode: prototype. Validation: none (measurement; the deliverable is the numbers). Owner asks table below is unchanged. Three trims narrow owner row 3 and are marked **needs owner OK**; nothing is built or run until the owner OKs this scope and the cost/time estimate.
 
 | Item | Decision | Reason |
