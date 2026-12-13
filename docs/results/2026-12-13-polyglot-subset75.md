@@ -34,3 +34,11 @@ Caveats: one Opus scoring batch was delayed by the shared buildhost resource gat
 Notes: "generation time" is the sum of per-call model latency (excludes buildhost test scoring). Per exercise = generation time / 75 exercises, covering both tries. The three trials ran concurrently, so wall clock is lower than the sums. Claude wall clock: Opus about 1.5 h, Sonnet about 1.3 h from first to last call, including scoring waits. qwen wall clock: launched 7:23 PM CT 12-12, finished about 2:50 PM CT 12-13 (about 19.5 h elapsed, of which about 6.6 h was idle after a network drop, see below). Claude timings include subscription queueing but no tokens/s for first-token (ttft is null for `claude -p`); no per-call cost is billed.
 
 Operational note: the qwen run stopped at 6:00 AM CT 12-13 on a connection reset from gpubox (1 call recorded as error) and was resumed manually at 12:34 PM CT; no completed call was repeated.
+
+## Why qwen scores below published claims (diagnosis, 2026-12-13; no reruns)
+
+Report: diagnosis by an Opus agent, read-only; evidence from the run logs and read-only gpubox queries.
+- No Aider Polyglot number is published for this model (Aider's leaderboard has no Qwen 3.5+ entries). Vendor claims are agentic benchmarks (tools, full precision, up to 262k reasoning tokens). On the benchmark we share, HumanEval+, our 150/164 matches a third-party Q4 result.
+- **16k-cap caveat:** our output cap was 16,384 tokens. 93 of 410 generations (22.7%) stopped exactly there, 85 mid-thinking; truncation touched 64 of 225 final failures. Estimated effect of removing the cap: about +10 to +14 pp (+5 to +8 at 24,576); inferred, not measured. The 47.1% is therefore a floor for this protocol and an expected 52-61% with a bigger cap. Completed first-try answers pass only 40 of 183, so most of the gap to Claude is real capability on this task.
+- Smaller factors: retry wording after a cut-off 1-3 pp, JSON reply format at most 3.1 pp, 4-bit quantization 0-3 pp (inferred); sampling, chat template, reasoning parsing and context verified correct.
+- The owner decided not to rerun qwen on coding; the follow-up is the everyday-task benchmark (docs/plans/local-qwen-everyday-bench.md).
