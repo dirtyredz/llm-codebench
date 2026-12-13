@@ -28,4 +28,4 @@ Both Claude models beat qwen by 6 plus-tasks (95.1% vs 91.5%). Sonnet and Opus t
 - **Retry:** HumanEval/13 on the Sonnet run was re-attempted once after a harness bug (Windows temp-dir cleanup race, fixed in 42d96bf); the earlier attempt was a transport failure with no result, so the final attempt is the one scored.
 - An API backend with a hard budget cap (`--provider claude`, $15 default) is built and unit-tested but was not run: no API key was available and the owner chose the subscription.
 
-Reproduce: `scripts/run-claude-cli.sh` (generate, score, report, sequentially).
+Reproduce: the archived run dirs (`claude-cli-sonnet-full-1`, `claude-cli-opus-full-1`) are summarised with `codebench compare artifacts/<run-dir> ...`; a fresh run needs `--effort medium` (the launcher script that produced them was retired, see README).

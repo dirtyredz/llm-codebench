@@ -34,11 +34,6 @@ def task_rates(outcomes: dict[str, list[bool]]) -> dict[str, float]:
     return {t: sum(v) / len(v) for t, v in outcomes.items()}
 
 
-def mean_rate(outcomes: dict[str, list[bool]]) -> float:
-    rates = task_rates(outcomes)
-    return sum(rates.values()) / len(rates)
-
-
 def _bootstrap(values: list[float], level: float, b: int, seed: int) -> tuple[float, float, float]:
     """Mean-of-resampled-values distribution: returns (se, lo, hi) by the percentile method."""
     n = len(values)

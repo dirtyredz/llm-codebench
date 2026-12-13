@@ -178,6 +178,23 @@ def test_two_try_protocol_end_to_end(tmp_path, monkeypatch, tree):
     assert len(calls) == 10 and len(scored) == 8
 
 
+def test_polyglot_refuses_to_claim_a_legacy_humaneval_run_id(tmp_path, monkeypatch, tree):
+    calls, scored = [], []
+    run(tmp_path, monkeypatch, tree, fake_scorer(scored), calls)
+    run_dir = tmp_path / "artifacts" / "p"
+    mp = run_dir / "manifest.json"
+    legacy = json.loads(mp.read_text())
+    for k in ("fingerprint", "benchmark", "label"):
+        legacy.pop(k)
+    mp.write_text(json.dumps(legacy))
+    n_calls = len(calls)
+    before = {f: f.read_bytes() for f in run_dir.rglob("*") if f.is_file()}
+    with pytest.raises(SystemExit, match="belongs to benchmark humaneval"):
+        run(tmp_path, monkeypatch, tree, fake_scorer(scored), calls)
+    assert {f: f.read_bytes() for f in run_dir.rglob("*") if f.is_file()} == before
+    assert len(calls) == n_calls
+
+
 def test_infra_failure_is_never_a_model_failure_and_resumes(tmp_path, monkeypatch, tree):
     calls, scored = [], []
     drop = {"t1-s1-rust-acronym"}

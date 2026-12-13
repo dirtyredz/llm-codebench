@@ -4,14 +4,14 @@
 
 .DESCRIPTION
   Creates the process through WMI Win32_Process.Create with ShowWindow=0 (no window). Output goes to
-  <repo>\.tmp\logs\detached-<phase>-<models>.log; when the run ends a marker file
-  <repo>\.tmp\done\<phase>-<models>.marker is written containing `exit <code>` (the run is complete only if
-  it says `exit 0`). Re-running the same command resumes (finished calls are never repeated); it refuses to
+  <repo>\.tmp\logs\detached-<job>.log; when the run ends a marker file
+  <repo>\.tmp\done\<job>.marker is written containing `exit <code>` (the run is complete only if
+  it says `exit 0`). <job> is the phase, plus -Models for Subset only (Smoke and Full always run every model). Re-running the same command resumes (finished calls are never repeated); it refuses to
   start a second copy while the previous one has no marker and is still alive.
   Ends with OK (exit 0) / FAILED (exit N) for the launch itself.
 
 .PARAMETER Phase   Smoke | Full | Subset (passed through to run-comparison.ps1).
-.PARAMETER Models  claude | qwen (Subset phase only).
+.PARAMETER Models  claude | qwen (Subset phase only; ignored for Smoke and Full).
 .PARAMETER DryRun  Print what would be launched.
 
 .EXAMPLE
@@ -24,13 +24,15 @@ param(
   [switch]$DryRun)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$tag = "$($Phase.ToLower())-$Models"
+$subset = $Phase -eq 'Subset'
+$tag = if ($subset) { "subset-$Models" } else { $Phase.ToLower() }
+$modelArg = if ($subset) { " -Models $Models" } else { '' }
 $log = Join-Path $repo ".tmp\logs\detached-$tag.log"
 $doneDir = Join-Path $repo '.tmp\done'
 $marker = Join-Path $doneDir "$tag.marker"
 $pidFile = Join-Path $doneDir "$tag.pid"
 New-Item -ItemType Directory -Force (Split-Path $log), $doneDir | Out-Null
-$inner = "& '$repo\scripts\bench\run-comparison.ps1' -Phase $Phase -Models $Models *>> '$log'; " +
+$inner = "& '$repo\scripts\bench\run-comparison.ps1' -Phase $Phase$modelArg *>> '$log'; " +
          "Set-Content -Path '$marker' -Value ('exit ' + `$LASTEXITCODE)"
 $cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"$inner`""
 if ($DryRun) { Write-Host "DRY RUN: would launch hidden: $cmd"; Write-Host 'OK (exit 0)'; exit 0 }

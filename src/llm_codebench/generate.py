@@ -55,9 +55,6 @@ def select_tasks(problems: dict, suite: str, limit: int | None = None) -> list[s
     return ids[:limit] if limit else ids
 
 
-read_attempts = read_jsonl
-
-
 def _write_samples(run_dir: Path, attempts: list[dict]) -> None:
     last = {a["task_id"]: a for a in attempts}
     rows = [

@@ -5,6 +5,7 @@ import pytest
 
 from llm_codebench import generate as gen
 from llm_codebench.report import build_report
+from llm_codebench.runs import read_jsonl
 from llm_codebench.stream import consume_stream
 
 
@@ -83,7 +84,7 @@ def test_truncation_flag_in_attempt(tmp_path, monkeypatch):
     monkeypatch.setattr(gen, "get_human_eval_plus_hash", lambda: "h")
     client = fake_client([[chunk(content="def f0(): pass", finish="length")]])
     run = gen.generate("smoke", limit=1, run_id="t", problems=problems(), client=client)
-    row = gen.read_attempts(run / "attempts.jsonl")[0]
+    row = read_jsonl(run / "attempts.jsonl")[0]
     assert row["status"] == "truncated"
     assert row["usage"] == {"prompt_tokens": None, "completion_tokens": None}
     assert (
@@ -129,7 +130,7 @@ def test_transport_failure_aborts_but_keeps_completed(tmp_path, monkeypatch):
         gen.generate(
             "smoke", limit=3, run_id="t", problems=problems(), client=client, sleep=lambda s: None
         )
-    rows = gen.read_attempts(tmp_path / "t" / "attempts.jsonl")
+    rows = read_jsonl(tmp_path / "t" / "attempts.jsonl")
     assert [r["status"] for r in rows] == ["ok", "error"]
 
 
@@ -203,7 +204,7 @@ def test_rerun_of_finished_run_makes_no_requests_and_rewrites_override(tmp_path,
     client = NS(chat=NS(completions=NS(create=boom)))
     gen.generate("smoke", limit=1, run_id="t", problems=problems(), client=client)
     assert (run / "dataset-override.jsonl").exists()
-    assert len(gen.read_attempts(run / "attempts.jsonl")) == 1
+    assert len(read_jsonl(run / "attempts.jsonl")) == 1
 
 
 def test_thinking_request_uses_card_sampling_and_16k_cap():
@@ -277,7 +278,7 @@ def test_five_trials_identical_answers_stay_separate(tmp_path, monkeypatch):
     dirs = sorted(p.name for p in run.iterdir() if p.is_dir())
     assert dirs == [f"trial-{k}" for k in range(1, 6)] and len(calls) == 10
     for k in range(1, 6):
-        rows = gen.read_attempts(run / f"trial-{k}" / "attempts.jsonl")
+        rows = read_jsonl(run / f"trial-{k}" / "attempts.jsonl")
         assert [r["trial"] for r in rows] == [k, k]
         assert (run / f"trial-{k}" / "samples.jsonl").exists()
         assert (run / f"trial-{k}" / "dataset-override.jsonl").exists()
@@ -303,13 +304,13 @@ def test_transport_error_resumes_into_the_same_trial_slot(tmp_path, monkeypatch)
     with pytest.raises(SystemExit):
         gen.generate("smoke", samples=2, **kw)
     gen.generate("smoke", samples=2, **kw)
-    rows = gen.read_attempts(tmp_path / "t" / "trial-2" / "attempts.jsonl")
+    rows = read_jsonl(tmp_path / "t" / "trial-2" / "attempts.jsonl")
     assert [(r["task_id"], r["status"]) for r in rows] == [
         ("HumanEval/0", "error"),
         ("HumanEval/0", "ok"),
         ("HumanEval/1", "ok"),
     ]
-    assert len(gen.read_attempts(tmp_path / "t" / "trial-1" / "attempts.jsonl")) == 2
+    assert len(read_jsonl(tmp_path / "t" / "trial-1" / "attempts.jsonl")) == 2
 
 
 def test_multi_trial_report_and_compare(tmp_path):

@@ -9,6 +9,7 @@ from llm_codebench import generate as gen
 from llm_codebench.claude import cost_usd, stream_claude, worst_case_usd
 from llm_codebench.claude_cli import ClaudeCli, build_command, parse_result
 from llm_codebench.report import build_report
+from llm_codebench.runs import read_jsonl
 
 
 def fake_api(texts=("def f0(): pass",), stop="end_turn", in_tok=100, out_tok=50, calls=None):
@@ -74,7 +75,7 @@ def test_claude_run_records_cost_manifest_and_report(tmp_path, monkeypatch):
         model="claude-opus-5-5",
         client=fake_api(),
     )
-    rows = gen.read_attempts(tmp_path / "t" / "attempts.jsonl")
+    rows = read_jsonl(tmp_path / "t" / "attempts.jsonl")
     assert [r["cost_usd"] for r in rows] == [cost_usd("claude-opus-5-5", 100, 50)] * 2
     m = json.loads((tmp_path / "t" / "manifest.json").read_text())
     assert m["provider"] == "claude" and m["model"] == "claude-opus-5-5"
@@ -103,7 +104,7 @@ def test_budget_guard_stops_before_request_and_counts_prior_spend(tmp_path, monk
             client=fake_api(calls=calls, out_tok=1000),
         )
     assert len(calls) == 2
-    rows = gen.read_attempts(tmp_path / "t" / "attempts.jsonl")
+    rows = read_jsonl(tmp_path / "t" / "attempts.jsonl")
     assert len(rows) == 2
     assert (tmp_path / "t" / "samples.jsonl").exists()
     # resume: prior spend from attempts.jsonl counts against the new invocation's cap
@@ -133,7 +134,7 @@ def test_local_default_unchanged(tmp_path, monkeypatch):
     m = json.loads((tmp_path / "t" / "manifest.json").read_text())
     assert m["provider"] == "local" and m["model"] == "qwen4-35b-a3b"
     assert m["params"]["temperature"] == 0 and m["params"]["max_tokens"] == 2048
-    assert "cost_usd" not in gen.read_attempts(tmp_path / "t" / "attempts.jsonl")[0]
+    assert "cost_usd" not in read_jsonl(tmp_path / "t" / "attempts.jsonl")[0]
     assert "Claude (baseline)" in build_report(tmp_path / "t")
 
 
@@ -188,7 +189,7 @@ def test_cli_backend_run_with_fake_runner(tmp_path, monkeypatch):
         effort="medium",
     )
     assert seen[0][1].startswith(gen.INSTRUCTION_PREFIX) and seen[0][3] == 180.0
-    row = gen.read_attempts(tmp_path / "t" / "attempts.jsonl")[0]
+    row = read_jsonl(tmp_path / "t" / "attempts.jsonl")[0]
     assert row["cost_usd"] == 0.0123 and row["status"] == "ok"
     m = json.loads((tmp_path / "t" / "manifest.json").read_text())
     assert m["provider"] == "claude-cli" and "subscription" in m["note"]
@@ -276,7 +277,7 @@ def test_matching_resume_and_legacy_manifest_resume(tmp_path, monkeypatch):
     )
     client = NS(chat=NS(completions=NS(create=lambda **kw: iter([ok]))))
     run(tmp_path, monkeypatch, limit=3, client=client)
-    assert len(gen.read_attempts(tmp_path / "t" / "attempts.jsonl")) == 3
+    assert len(read_jsonl(tmp_path / "t" / "attempts.jsonl")) == 3
 
 
 def test_tempdir_cleanup_error_still_returns_completion(monkeypatch):

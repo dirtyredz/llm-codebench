@@ -97,6 +97,12 @@ def open_run(run_dir: Path, manifest: dict) -> dict:
         write_json_atomic(path, manifest)
         return manifest
     old = json.loads(path.read_text(encoding="utf-8"))
+    old_bench = old.get("benchmark", "humaneval+")
+    if old_bench != manifest.get("benchmark"):
+        raise SystemExit(
+            f"run {run_id} belongs to benchmark {old_bench}, not {manifest.get('benchmark')}; "
+            "use a new --run-id"
+        )
     if "fingerprint" in old:
         if old["fingerprint"] != manifest["fingerprint"]:
             changed = [k for k in FINGERPRINT_FIELDS if old.get(k) != manifest.get(k)]
