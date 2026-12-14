@@ -18,7 +18,7 @@ Question (owner): how far can the local model be relied on for everyday work, "e
 | Q&A | 0.68 | 0.90 | 11.10 |
 
 (p95 per family is in the full report below; qwen-low tagging p95 4.05 s, max 4.30 s.)
-- **Practical reading (corrected after validation):** with thinking off, qwen answers short tasks in about 0.7-2 s median; with thinking low the median is 0.9-4.7 s and the tail is longer (p95 up to 10.9 s pooled), so "sub-second to about 2 s" holds for thinking-off only. Against Haiku it is "not worse on this sample" (Haiku n=10 per family), free and private. The data does not show qwen is untrustworthy on amounts: no amount was wrong in any condition; the only extraction failure (extract-02) is a due date qwen inferred from "Net 30" where the frozen reference says null. Summary failures are mostly the 60-word limit (7 of 9 qwen-off, 2 of 5 qwen-low, 3 of 3 Haiku), not wrong content; whether qwen summaries are reliable is inconclusive.
+- **Practical reading (corrected after validation):** with thinking off, qwen answers short tasks in about 0.7-2 s median; with thinking low the median is 0.9-4.7 s and the tail is longer (p95 up to 10.9 s pooled), so "sub-second to about 2 s" holds for thinking-off only. Against Haiku it is "not worse on this sample" for short Q&A, triage and low-thinking tagging (Haiku n=10 per family; Haiku also failed extract-09 and both providers fail summaries), free and private. The data does not show qwen is untrustworthy on amounts: no amount was wrong in any condition; qwen's only failed extraction fixture (extract-02) is a due date qwen inferred from "Net 30" where the frozen reference says null. Summary failures (all conditions) are mostly the 60-word limit (7 of 9 qwen-off, 2 of 5 qwen-low, 3 of 3 Haiku), not wrong content; whether qwen summaries are reliable is inconclusive.
 
 ## Independent validation (Opus validator, 2026-12-13; report docs/results/2026-12-13-everyday-validator-report.md, no model calls)
 
@@ -66,8 +66,8 @@ These are the first candidates for an over-strict or wrong frozen reference (e.g
 | extraction | qwen-low [everyday-qwen-low] | 18/20 | 2 (wrong amount/date) | 9/10 | 0.988 | 4.6 | 3540 | AVOID |
 | extraction | haiku [everyday-haiku] | 9/10 | 0 (wrong amount/date) | 9/10 | 0.987 | 14.5 | n/a | USE WITH REVIEW (slow: background only) |
 | qa | qwen-off [everyday-qwen-off] | 20/20 | 0 (unsupported answer) | 10/10 | n/a | 0.9 | 585 | USE |
-| qa | qwen-low [everyday-qwen-low] | 19/20 | 1 (unsupported answer) | 9/10 | n/a | 1.5 | 1159 | AVOID |
-| qa | haiku [everyday-haiku] | 10/10 | 0 (unsupported answer) | 10/10 | n/a | 16.3 | n/a | USE (slow: background only) |
+| qa | qwen-low [everyday-qwen-low] | 19/20 | 1 (unsupported answer) | 9/10 | n/a | 1.5 | 1159 | AVOID [SUPERSEDED: only because of the qa-10 flag the validator judged unjustified; otherwise meets USE] |
+| qa | haiku [everyday-haiku] | 10/10 | 0 (unsupported answer) | 10/10 | n/a | 16.3 | n/a | USE (slow: background only) [SUPERSEDED: not supportable under the rubric, read as USE WITH REVIEW (slow); see Validator corrections] |
 
 ## Speed per condition (all families)
 
