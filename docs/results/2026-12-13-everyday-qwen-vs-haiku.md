@@ -38,7 +38,7 @@ Question (owner): how far can the local model be relied on for everyday work, "e
 ## Suspect fixtures (failures that repeat across conditions, plus qa-10 which failed in qwen-low only; audit pending)
 
 - Failed in all three conditions: summary-10.
-- Failed in both qwen conditions (and qa-10 for qwen-low): extract-02 (critical wrong amount/date, 2 of 2 trials each), triage-04, summary-03, summary-09.
+- Failed in both qwen conditions (and qa-10 for qwen-low): extract-02 (grader-flagged critical "wrong amount/date": an inferred due date, not a wrong amount; 2 of 2 trials each), triage-04, summary-03, summary-09.
 - Failed in qwen-off and Haiku: summary-06, tagging-02, tagging-04, tagging-06.
 These are the first candidates for an over-strict or wrong frozen reference (e.g. exact whole-string match for extraction, exact tag-set match). Filed as a Docket audit item; no percentages from this run should be quoted until it is done.
 
