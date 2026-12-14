@@ -1,3 +1,4 @@
+# The prompt text in this file comes from Aider, under the Apache License 2.0 (see NOTICE).
 """Aider Polyglot exercises, codebench whole-file protocol, two tries.
 
 Per trial and exercise: a first-turn request (instructions + editable starter files; reply = one

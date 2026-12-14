@@ -1,0 +1,3 @@
+This project includes prompt text from Aider, in src/llm_codebench/polyglot.py,
+licensed under the Apache License, Version 2.0.
+Source: https://github.com/Aider-AI/aider
