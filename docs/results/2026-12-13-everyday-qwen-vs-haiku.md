@@ -15,7 +15,14 @@ Question (owner): how far can the local model be relied on for everyday work, "e
 - Fixtures are short (longest about 450 words); no long-document cases. Haiku latency includes CLI start-up and is not comparable to qwen's streamed answer TTFT; tok/s (client) is crude for short outputs.
 - The Sonnet grader is one model grading others' summaries with an effort-low rubric; not validated against a human.
 - Voice replies / voice load were dropped from scope (separate local-llm lead).
-- Run during an idle window; all runs completed with no errors or truncations.
+- Run 6:11:54 PM to 6:40:08 PM CT on 2026-12-13 (log timestamps; smoke 6:11-6:14, full runs and grading to 6:40), in a window Skippy cleared with the voice comparison cancelled; all runs completed with no errors or truncations.
+
+## Suspect fixtures (failures that repeat across conditions; audit pending)
+
+- Failed in all three conditions: summary-10.
+- Failed in both qwen conditions: extract-02 (critical wrong amount/date, 2 of 2 trials each), triage-04, summary-03, summary-09.
+- Failed in qwen-off and Haiku: summary-06, tagging-02, tagging-04, tagging-06.
+These are the first candidates for an over-strict or wrong frozen reference (e.g. exact whole-string match for extraction, exact tag-set match). Filed as a Docket audit item; no percentages from this run should be quoted until it is done.
 
 ## Full report
 
