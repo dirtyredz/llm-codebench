@@ -5,7 +5,7 @@ Question (owner): how far can the local model be relied on for everyday work, "e
 ## Findings (read with the caveats)
 
 - **Speed is not the problem for qwen on short tasks; it is the opposite of the coding result.** Thinking off: median 0.9 s total, answer TTFT 573 ms median / 739 ms p95, p95 total 2.2 s, no truncations. Thinking low: median 2.1 s but p95 10.9 s and max 18.7 s (answer TTFT p95 9.3 s): occasional long reasoning. Haiku through `claude -p`: median 6.5 s, p95 13.5 s (includes CLI start-up; TTFT not measured).
-- **Quality (pass counts; qwen out of 20 = 10 items x 2 trials, Haiku out of 10):** triage 18 / 17 / 9; summary 11 / 15 / 7; tagging 13 / 20 / 6; extraction 18 / 18 / 9; Q&A 20 / 19 / 10 (qwen-off / qwen-low / Haiku). Critical errors: qwen-off 3 (1 invented summary claim, 2 wrong amount/date, same item extract-02 both trials), qwen-low 4 (1 summary, 2 extract-02, 1 unsupported Q&A answer qa-10), Haiku 0.
+- **Quality (pass counts; qwen out of 20 = 10 items x 2 trials, Haiku out of 10):** triage 18 / 17 / 9; summary 11 / 15 / 7; tagging 13 / 20 / 6; extraction 18 / 18 / 9; Q&A 20 / 19 / 10 (qwen-off / qwen-low / Haiku). Critical errors: qwen-off 3 (1 invented summary claim, 2 flagged "wrong amount/date" on extract-02 (a derived due date, not a wrong amount), same item both trials), qwen-low 4 (1 summary, 2 extract-02, 1 unsupported Q&A answer qa-10), Haiku 0.
 - **Verdict tiers (fixed rubric, as computed by the report):** qwen-off USE for Q&A, USE WITH REVIEW for triage, AVOID for summary, tagging and extraction; qwen-low USE for tagging, USE WITH REVIEW for triage, AVOID for summary, extraction and Q&A; Haiku USE for Q&A, USE WITH REVIEW for triage and extraction, AVOID for summary and tagging. **Validator corrections (see below):** qwen-low Q&A is AVOID only because of one critical flag (qa-10) the validator judged unjustified; without it it meets every USE condition (19/20, 9/10 items passing both trials, p95 1.5 s). Haiku Q&A "USE" is not supportable under the rubric: Haiku answer TTFT was never measured and its p95 total 16.3 s exceeds the 8 s limit, so read it as USE WITH REVIEW (slow) at best.
 - **Per-family median total latency (s), recomputed independently:**
 
@@ -35,7 +35,7 @@ Question (owner): how far can the local model be relied on for everyday work, "e
 - Voice replies / voice load were dropped from scope (separate local-llm lead).
 - Run 6:11:54 PM to 6:40:08 PM CT on 2026-12-13 (log timestamps; smoke 6:11-6:14, full runs and grading to 6:40), in a window Skippy cleared with the voice comparison cancelled; all runs completed with no errors or truncations.
 
-## Suspect fixtures (failures that repeat across conditions; audit pending)
+## Suspect fixtures (failures that repeat across conditions, plus qa-10 which failed in qwen-low only; audit pending)
 
 - Failed in all three conditions: summary-10.
 - Failed in both qwen conditions (and qa-10 for qwen-low): extract-02 (critical wrong amount/date, 2 of 2 trials each), triage-04, summary-03, summary-09.
