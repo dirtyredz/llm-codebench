@@ -30,6 +30,8 @@ def score(run_dir: Path, script: Path = SCRIPT) -> int:
     manifest = read_manifest(run_dir)
     if manifest.get("benchmark") == "polyglot":
         raise SystemExit("polyglot runs are scored by `codebench polyglot` as they run")
+    if manifest.get("benchmark") == "everyday":
+        raise SystemExit("everyday runs are graded by `codebench everyday-grade`, not on buildhost")
     for trial_dir in trial_dirs(run_dir, manifest):
         code = score_remote(trial_dir, "humaneval", script)
         if code != 0:

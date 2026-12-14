@@ -1,4 +1,4 @@
-"""codebench command line: generate, polyglot, score, report, compare."""
+"""codebench command line: generate, polyglot, everyday, score, report, compare."""
 
 import argparse
 import sys
@@ -32,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("run_dirs", type=Path, nargs="+")
     c.add_argument("--stage", choices=["final", "first"], default="final", help="polyglot only")
     c.add_argument("--out", type=Path, help="also write the markdown here")
+    _everyday_parsers(sub)
     d = sub.add_parser("debug-claude", help="one HumanEval/0 claude -p call with diagnostics")
     d.add_argument("--model", required=True)
     d.add_argument("--effort", choices=EFFORTS, required=True)
@@ -43,6 +44,9 @@ def main(argv: list[str] | None = None) -> int:
         from llm_codebench.claude_debug import debug_claude
 
         return debug_claude(args.model, args.effort, args.timeout, args.low)
+
+    if args.cmd.startswith("everyday"):
+        return _everyday(args)
 
     if args.cmd in ("generate", "polyglot"):
         kw = dict(
@@ -89,6 +93,44 @@ def _common(g: argparse.ArgumentParser, suites: list[str]) -> None:
     )
     g.add_argument("--effort", choices=EFFORTS, help="claude-cli only (required there)")
     g.add_argument("--samples", type=int, default=1, help="independent trials per task")
+
+
+def _everyday_parsers(sub) -> None:
+    from llm_codebench.everyday.run import CONDITIONS
+
+    e = sub.add_parser("everyday", help="everyday office tasks: answer the frozen fixtures")
+    e.add_argument("--suite", choices=["smoke", "full"], required=True)
+    e.add_argument("--condition", choices=list(CONDITIONS), required=True)
+    e.add_argument("--samples", type=int, default=1, help="independent trials per fixture")
+    e.add_argument("--run-id", help="reuse a run id to resume it")
+    e.add_argument("--dry-run", action="store_true", help="fake clients end to end, no requests")
+    eg = sub.add_parser("everyday-grade", help="grade an everyday run (Sonnet rubric: summaries)")
+    eg.add_argument("run_dir", type=Path)
+    er = sub.add_parser("everyday-report", help="per-family quality, speed and verdict tiers")
+    er.add_argument("run_dirs", type=Path, nargs="+")
+    er.add_argument("--out", type=Path, help="also write the markdown here")
+
+
+def _everyday(args) -> int:
+    from llm_codebench.everyday import run
+
+    if args.cmd == "everyday":
+        if args.dry_run:
+            run.dry_run(args.suite, args.condition, args.samples)
+        else:
+            run_dir = run.run_everyday(args.suite, args.condition, args.samples, args.run_id)
+            print(f"run dir: {run_dir}")
+        return 0
+    if args.cmd == "everyday-grade":
+        run.grade_run(args.run_dir)
+        return 0
+    from llm_codebench.everyday.report import build_everyday_report
+
+    text = build_everyday_report(args.run_dirs)
+    print(text)
+    if args.out:
+        args.out.write_text(text, encoding="utf-8")
+    return 0
 
 
 if __name__ == "__main__":

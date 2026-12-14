@@ -43,6 +43,8 @@ def load_outcomes(run_dir: Path, stage: str = "final") -> tuple[dict, dict[str, 
     turn) or "first" (first turn only).
     """
     manifest = read_manifest(run_dir)
+    if manifest.get("benchmark") == "everyday":
+        raise SystemExit("everyday runs are compared with `codebench everyday-report`")
     trials = trial_dirs(run_dir, manifest)
     if manifest.get("benchmark") == "polyglot":
         from llm_codebench.polyglot import trial_outcomes
@@ -114,6 +116,10 @@ def _humaneval_trial(trial_dir: Path, expected: list[str], model: str, suite_lab
 
 def build_report(run_dir: Path) -> str:
     manifest = read_manifest(run_dir)
+    if manifest.get("benchmark") == "everyday":
+        from llm_codebench.everyday.report import build_everyday_report
+
+        return build_everyday_report([run_dir])
     if manifest.get("benchmark") == "polyglot":
         from llm_codebench.polyglot import build_polyglot_report
 

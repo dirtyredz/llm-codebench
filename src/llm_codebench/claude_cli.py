@@ -29,7 +29,7 @@ SESSION_ENV_PREFIXES = ("CLAUDE_CODE_", "CLAUDE_AGENT", "COMMAND_DECK_", "CLAUDE
 KEEP_ENV = ("CLAUDE_CODE_OAUTH_TOKEN",)  # subscription login, if that is how auth is supplied
 
 
-def build_command(model: str, effort: str) -> list[str]:
+def build_command(model: str, effort: str, system_prompt: str = SYSTEM_PROMPT) -> list[str]:
     return [
         shutil.which("claude") or "claude",
         "-p",
@@ -40,7 +40,7 @@ def build_command(model: str, effort: str) -> list[str]:
         "--tools",
         "",
         "--system-prompt",
-        SYSTEM_PROMPT,
+        system_prompt,
         "--no-session-persistence",
         "--strict-mcp-config",
         "--disable-slash-commands",
@@ -135,18 +135,20 @@ class ClaudeCli:
         runner=default_runner,
         clock=time.perf_counter,
         version=cli_version,
+        system_prompt: str = SYSTEM_PROMPT,
     ):
         if effort not in EFFORTS:
             raise SystemExit(f"--effort must be one of {', '.join(EFFORTS)} for claude-cli")
         self.model, self.effort, self.deadline_s = model, effort, deadline_s
         self.runner, self.clock = runner, clock
+        self.command = build_command(model, effort, system_prompt)
         self.manifest = {
             "provider": self.provider,
             "model": model,
             "note": NOTE,
             "cli_version": version(),
             "params": {
-                "command": build_command(model, effort)[1:],
+                "command": self.command[1:],
                 "effort": effort,
                 "deadline_s": deadline_s,
                 "retries": 0,
@@ -163,7 +165,7 @@ class ClaudeCli:
         with tempfile.TemporaryDirectory(
             prefix="codebench-cli-", ignore_cleanup_errors=True
         ) as cwd:
-            proc = self.runner(build_command(self.model, self.effort), prompt, cwd, self.deadline_s)
+            proc = self.runner(self.command, prompt, cwd, self.deadline_s)
         if proc.returncode != 0:
             raise RuntimeError(f"claude -p exit {proc.returncode}: {proc.stderr[-300:]!r}")
         return parse_result(proc.stdout, self.clock() - t0)

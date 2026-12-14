@@ -22,6 +22,8 @@ class Completion:
     server_decode_tok_s: float | None
     cost_usd: float | None = None
     served_model: str | None = None
+    # First non-whitespace answer text (reasoning excluded); everyday runs report this as TTFT.
+    answer_ttft_ms: float | None = None
 
 
 def consume_stream(
@@ -35,7 +37,7 @@ def consume_stream(
     finish = None
     usage = None
     server_tps = None
-    ttft = reasoning_ttft = None
+    ttft = reasoning_ttft = answer_ttft = None
     for chunk in stream:
         now = clock()
         if now - t0 > deadline_s:
@@ -57,6 +59,8 @@ def consume_stream(
             if content:
                 if ttft is None:
                     ttft = (now - t0) * 1000
+                if answer_ttft is None and content.strip():
+                    answer_ttft = (now - t0) * 1000
                 parts.append(content)
     latency = clock() - t0
     completion_tokens = getattr(usage, "completion_tokens", None)
@@ -70,6 +74,7 @@ def consume_stream(
         latency_s=latency,
         output_tok_per_s=(completion_tokens / latency if completion_tokens and latency else None),
         server_decode_tok_s=server_tps,
+        answer_ttft_ms=answer_ttft,
     )
 
 
